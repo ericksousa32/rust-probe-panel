@@ -5,7 +5,7 @@
 //! em leitura de sensor. Os coletores reais (`hwmon`, `/proc`...) e o ring
 //! buffer chegam na Etapa 3.
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{SendTimeoutError, Sender};
 use model::{CancelToken, Sample};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -84,6 +84,36 @@ impl Drop for WorkerHandle {
     }
 }
 
+/// Fatia máxima de espera por espaço no canal antes de reconferir o
+/// cancelamento. Limita a latência de `stop()` com o canal cheio.
+const SEND_SLICE: Duration = Duration::from_millis(50);
+
+/// Envia `event` esperando por espaço no canal em fatias de [`SEND_SLICE`],
+/// reconferindo o cancelamento entre elas.
+///
+/// Com o canal cheio e o receptor vivo (UI lenta), o worker aplica
+/// contrapressão em vez de descartar dados: nenhuma amostra ou erro se perde,
+/// e o cancelamento continua sendo atendido em até `SEND_SLICE`. Um `send`
+/// bloqueante comum ignoraria o cancelamento e travaria o `join`.
+///
+/// Retorna `false` se o worker deve encerrar (cancelado ou sem receptor).
+fn send_cancellable(
+    tx: &Sender<TelemetryEvent>,
+    mut event: TelemetryEvent,
+    cancel: &CancelToken,
+) -> bool {
+    loop {
+        if cancel.is_cancelled() {
+            return false;
+        }
+        match tx.send_timeout(event, SEND_SLICE) {
+            Ok(()) => return true,
+            Err(SendTimeoutError::Timeout(back)) => event = back,
+            Err(SendTimeoutError::Disconnected(_)) => return false,
+        }
+    }
+}
+
 /// Inicia `collector` em thread dedicada, chamando `poll` a cada `interval`
 /// até o cancelamento ou até o receptor do canal ser descartado.
 pub fn spawn_collector<C: Collector>(
@@ -105,7 +135,9 @@ pub fn spawn_collector<C: Collector>(
                         error,
                     },
                 };
-                if tx.send(event).is_err() || worker_cancel.wait_timeout(interval) {
+                if !send_cancellable(&tx, event, &worker_cancel)
+                    || worker_cancel.wait_timeout(interval)
+                {
                     break;
                 }
             }
@@ -175,5 +207,33 @@ mod tests {
         let handle = spawn_collector(Fake { n: 0 }, Duration::from_secs(60), tx).unwrap();
         // Sem receptor, a thread termina sozinha; stop() não deve travar.
         handle.stop();
+    }
+
+    /// Executa `f` em outra thread e falha se não terminar em `limit`, para
+    /// que uma regressão de deadlock não pendure o CI.
+    fn within<F: FnOnce() + Send + 'static>(limit: Duration, f: F) {
+        let (done_tx, done_rx) = crossbeam_channel::bounded(1);
+        thread::spawn(move || {
+            f();
+            let _ = done_tx.send(());
+        });
+        done_rx
+            .recv_timeout(limit)
+            .expect("operação não terminou no tempo limite");
+    }
+
+    #[test]
+    fn stop_returns_with_full_bounded_channel() {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let handle = spawn_collector(Fake { n: 0 }, Duration::from_millis(1), tx).unwrap();
+        // Espera o canal encher; o receptor continua vivo e ninguém lê.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !rx.is_full() {
+            assert!(Instant::now() < deadline, "canal não encheu");
+            thread::sleep(Duration::from_millis(5));
+        }
+        thread::sleep(Duration::from_millis(20)); // worker bloqueado no envio
+        within(Duration::from_secs(5), move || handle.stop());
+        drop(rx);
     }
 }
