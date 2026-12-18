@@ -10,10 +10,10 @@ license = "GPL-3.0-only"
 repository = "https://github.com/ericksousa32/rust-probe-panel"
 
 [workspace.dependencies]
-# Crates internos (adicione os demais quando houver consumidor)
+# Internal crates (add the others once they have a consumer)
 model = { path = "crates/model" }
 
-# Externos
+# External
 anyhow = "1.0"
 crossbeam-channel = "0.5"
 eframe = "0.38"

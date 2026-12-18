@@ -1,25 +1,25 @@
-//! Exportação de relatórios.
+//! Report export.
 //!
-//! Etapa 1: serialização JSON com verificação de versão de schema. Markdown,
-//! HTML e diff entre execuções chegam na Etapa 6.
+//! Stage 1: JSON serialization with schema version check. Markdown, HTML and
+//! run-to-run diff arrive in stage 6.
 
 use model::{Report, SCHEMA_VERSION};
 
-/// Erros de exportação/importação de relatório.
+/// Report export/import errors.
 #[derive(Debug, thiserror::Error)]
 pub enum ReportError {
-    #[error("JSON inválido")]
+    #[error("invalid JSON")]
     Json(#[from] serde_json::Error),
-    #[error("versão de schema {found} não suportada (máxima: {supported})")]
+    #[error("unsupported schema version {found} (maximum: {supported})")]
     UnsupportedSchema { found: u32, supported: u32 },
 }
 
-/// Serializa o relatório em JSON legível.
+/// Serializes the report as pretty-printed JSON.
 pub fn to_json(report: &Report) -> Result<String, ReportError> {
     Ok(serde_json::to_string_pretty(report)?)
 }
 
-/// Lê um relatório JSON, rejeitando schemas mais novos que o suportado.
+/// Reads a JSON report, rejecting schemas newer than the supported one.
 pub fn from_json(json: &str) -> Result<Report, ReportError> {
     #[derive(serde::Deserialize)]
     struct Header {

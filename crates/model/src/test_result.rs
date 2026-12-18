@@ -1,4 +1,4 @@
-//! Resultados de benchmarks e testes de estresse.
+//! Benchmark and stress test results.
 
 use crate::sample::{MetricId, Unit};
 use crate::time::UnixMillis;
@@ -12,8 +12,8 @@ pub enum TestKind {
     Stress,
 }
 
-/// Estado de um teste. `Aborted` indica parada automática (watchdog, limite
-/// térmico, falta de memória), diferente de `Cancelled` pelo usuário.
+/// State of a test. `Aborted` means an automatic stop (watchdog, thermal
+/// limit, low memory), as opposed to `Cancelled` by the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum TestStatus {
@@ -31,16 +31,16 @@ impl TestStatus {
     }
 }
 
-/// Valor de parâmetro de teste.
+/// Test parameter value.
 ///
-/// Serializado sem tag (`untagged`), o que traz limites conhecidos:
-/// - inteiros acima de `i64::MAX` (ex.: `u64` grandes) não cabem em `Int` e
-///   voltam do JSON como `Float`, com perda de precisão;
-/// - um `Float` com valor inteiro escrito à mão sem casa decimal (`2`) é lido
-///   como `Int`; o que este crate serializa (`2.0`) volta como `Float`;
-/// - `NaN` e infinitos não existem em JSON (`serde_json` grava `null`, que
-///   não volta como `ParamValue`). Quem cria parâmetros nas Etapas 4/5 deve
-///   rejeitar valores não finitos antes de gravar o resultado.
+/// Serialized without a tag (`untagged`), which has known limits:
+/// - integers above `i64::MAX` (e.g. large `u64`) do not fit in `Int` and
+///   come back from JSON as `Float`, losing precision;
+/// - an integer-valued `Float` hand-written without a decimal point (`2`) is
+///   read as `Int`; what this crate serializes (`2.0`) comes back as `Float`;
+/// - `NaN` and infinities do not exist in JSON (`serde_json` writes `null`,
+///   which does not read back as a `ParamValue`). Code creating parameters in
+///   stages 4/5 must reject non-finite values before storing the result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
@@ -50,7 +50,7 @@ pub enum ParamValue {
     Text(String),
 }
 
-/// Estatísticas agregadas de uma métrica medida durante o teste.
+/// Aggregated statistics of a metric measured during the test.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Statistics {
     pub metric: MetricId,
@@ -76,21 +76,21 @@ pub enum Severity {
     Critical,
 }
 
-/// Evento registrado durante o teste (início de fase, throttling, erro de
-/// verificação de memória, parada automática...).
+/// Event recorded during the test (phase start, throttling, memory
+/// verification error, automatic stop...).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TestEvent {
     pub timestamp: UnixMillis,
     pub severity: Severity,
-    /// Código estável para filtros (ex.: `thermal_limit`).
+    /// Stable code for filtering (e.g. `thermal_limit`).
     pub code: String,
     pub message: String,
 }
 
-/// Resultado de uma execução de benchmark ou estresse.
+/// Result of a benchmark or stress run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TestResult {
-    /// Identificador estável do teste (ex.: `bench.memory.bandwidth`).
+    /// Stable test identifier (e.g. `bench.memory.bandwidth`).
     pub id: String,
     pub name: String,
     pub kind: TestKind,

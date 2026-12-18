@@ -1,6 +1,6 @@
 [package]
 name = "core-info"
-description = "Inventário estático de hardware e software"
+description = "Static hardware and software inventory"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

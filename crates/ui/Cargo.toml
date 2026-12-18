@@ -1,6 +1,6 @@
 [package]
 name = "ui"
-description = "Interface desktop do rust-probe-panel (egui/eframe)"
+description = "rust-probe-panel desktop UI (egui/eframe)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

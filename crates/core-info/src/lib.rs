@@ -1,29 +1,29 @@
-//! Inventário estático de hardware e software.
+//! Static hardware and software inventory.
 //!
-//! Etapa 1: apenas a interface. Os provedores reais (`/sys`, `/proc`, DMI)
-//! chegam na Etapa 2.
+//! Stage 1: interface only. The real providers (`/sys`, `/proc`, DMI) arrive
+//! in stage 2.
 
 use model::Inventory;
 use std::path::PathBuf;
 
-/// Erros de coleta de inventário.
+/// Inventory collection errors.
 #[derive(Debug, thiserror::Error)]
 pub enum InventoryError {
-    #[error("falha de E/S ao ler {path}")]
+    #[error("I/O error reading {path}")]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("sem permissão para ler {path} (requer helper privilegiado)")]
+    #[error("permission denied reading {path} (requires the privileged helper)")]
     PermissionDenied { path: PathBuf },
-    #[error("formato inesperado em {path}: {detail}")]
+    #[error("unexpected format in {path}: {detail}")]
     Parse { path: PathBuf, detail: String },
-    #[error("não suportado neste sistema: {0}")]
+    #[error("not supported on this system: {0}")]
     Unsupported(String),
 }
 
-/// Seção do inventário que um provedor preenche.
+/// Inventory section a provider fills in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InventorySection {
     Cpu,
@@ -35,30 +35,30 @@ pub enum InventorySection {
     Os,
 }
 
-/// Fonte de uma ou mais seções do inventário.
+/// Source of one or more inventory sections.
 ///
-/// Cada provedor preenche apenas o que sabe ler e deixa o resto intocado,
-/// para que uma fonte ausente não impeça as demais.
+/// Each provider fills in only what it can read and leaves the rest untouched,
+/// so a missing source does not block the others.
 pub trait InventoryProvider: Send {
-    /// Nome para logs e diagnóstico (ex.: `sysfs-cpu`).
+    /// Name for logs and diagnostics (e.g. `sysfs-cpu`).
     fn name(&self) -> &str;
 
-    /// Seções que este provedor tenta preencher.
+    /// Sections this provider tries to fill in.
     fn sections(&self) -> &[InventorySection];
 
-    /// Preenche `inventory` com os dados disponíveis.
+    /// Fills `inventory` with the available data.
     fn collect(&self, inventory: &mut Inventory) -> Result<(), InventoryError>;
 }
 
-/// Falha de um provedor, preservada para exibição na UI.
+/// A provider failure, kept for display in the UI.
 #[derive(Debug)]
 pub struct ProviderFailure {
     pub provider: String,
     pub error: InventoryError,
 }
 
-/// Executa todos os provedores em ordem; falhas individuais não abortam a
-/// coleta e são devolvidas junto com o inventário parcial.
+/// Runs every provider in order; individual failures do not abort the
+/// collection and are returned along with the partial inventory.
 pub fn collect_all(providers: &[Box<dyn InventoryProvider>]) -> (Inventory, Vec<ProviderFailure>) {
     let mut inventory = Inventory::default();
     let mut failures = Vec::new();

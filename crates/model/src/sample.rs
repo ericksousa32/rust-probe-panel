@@ -1,10 +1,10 @@
-//! Amostras temporais produzidas pelo motor de telemetria.
+//! Time-series samples produced by the telemetry engine.
 
 use crate::source::DataSource;
 use crate::time::UnixMillis;
 use serde::{Deserialize, Serialize};
 
-/// Identificador estável de métrica (ex.: `cpu.package.temp`).
+/// Stable metric identifier (e.g. `cpu.package.temp`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct MetricId(pub String);
@@ -19,7 +19,7 @@ impl MetricId {
     }
 }
 
-/// Unidade de uma amostra.
+/// Unit of a sample.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
@@ -32,7 +32,7 @@ pub enum Unit {
     Percent,
     Bytes,
     BytesPerSecond,
-    /// Unidade não prevista, com o símbolo informado pela fonte.
+    /// Unit not covered above, with the symbol reported by the source.
     Other(String),
 }
 
@@ -53,19 +53,19 @@ impl Unit {
     }
 }
 
-/// De qual sensor físico/lógico a amostra veio.
+/// Which physical/logical sensor the sample came from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SensorOrigin {
     pub source: DataSource,
-    /// Chip ou driver (ex.: `k10temp`, `nct6798`).
+    /// Chip or driver (e.g. `k10temp`, `nct6798`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chip: Option<String>,
-    /// Rótulo informado pela fonte (ex.: `Tctl`), antes de aliases.
+    /// Label reported by the source (e.g. `Tctl`), before aliases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 }
 
-/// Uma leitura de métrica em um instante.
+/// One metric reading at a point in time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub metric: MetricId,

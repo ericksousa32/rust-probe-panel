@@ -1,6 +1,6 @@
 [package]
 name = "telemetry"
-description = "Motor de telemetria de sensores em tempo real"
+description = "Real-time sensor telemetry engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

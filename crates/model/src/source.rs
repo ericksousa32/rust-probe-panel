@@ -1,34 +1,34 @@
-//! Origem dos dados: todo valor coletado informa de onde veio.
+//! Data provenance: every collected value records where it came from.
 
 use serde::{Deserialize, Serialize};
 
-/// Tipo de fonte de onde um dado foi lido.
+/// Kind of source a value was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
-    /// Arquivos em `/sys`.
+    /// Files under `/sys`.
     Sysfs,
-    /// Arquivos em `/proc`.
+    /// Files under `/proc`.
     Procfs,
-    /// Sensores `hwmon` (subconjunto de `/sys/class/hwmon`).
+    /// `hwmon` sensors (subset of `/sys/class/hwmon`).
     Hwmon,
-    /// Tabelas DMI/SMBIOS (podem exigir privilégio).
+    /// DMI/SMBIOS tables (may require privileges).
     Dmi,
-    /// Chamadas `ioctl` ou APIs do kernel.
+    /// `ioctl` calls or kernel APIs.
     Ioctl,
-    /// Biblioteca ou backend de fornecedor (ex.: NVML).
+    /// Vendor library or backend (e.g. NVML).
     VendorLibrary,
-    /// Saída de comando externo (último recurso).
+    /// Output of an external command (last resort).
     Command,
-    /// Dado de exemplo, nunca coletado de verdade.
+    /// Sample data, never actually collected.
     Mock,
 }
 
-/// Origem concreta de um dado: tipo de fonte e caminho/identificador.
+/// Concrete origin of a value: source kind plus path/identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DataSource {
     pub kind: SourceKind,
-    /// Caminho ou identificador (ex.: `/sys/class/hwmon/hwmon2/temp1_input`).
+    /// Path or identifier (e.g. `/sys/class/hwmon/hwmon2/temp1_input`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locator: Option<String>,
 }
@@ -48,7 +48,7 @@ impl DataSource {
         }
     }
 
-    /// Fonte de dados de exemplo.
+    /// Sample-data source.
     pub fn mock() -> Self {
         Self::kind_only(SourceKind::Mock)
     }
@@ -58,7 +58,7 @@ impl DataSource {
     }
 }
 
-/// Valor acompanhado da sua origem.
+/// A value together with its origin.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sourced<T> {
     pub value: T,
@@ -71,10 +71,10 @@ impl<T> Sourced<T> {
     }
 }
 
-/// Campo de inventário: `None` quando a fonte não existe ou não pôde ser lida.
+/// Inventory field: `None` when the source does not exist or could not be read.
 pub type Field<T> = Option<Sourced<T>>;
 
-/// Atalho para construir um [`Field`] preenchido.
+/// Shorthand to build a populated [`Field`].
 pub fn field<T>(value: T, source: DataSource) -> Field<T> {
     Some(Sourced::new(value, source))
 }

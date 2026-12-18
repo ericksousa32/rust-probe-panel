@@ -1,29 +1,29 @@
-//! Motor de telemetria.
+//! Telemetry engine.
 //!
-//! Etapa 1: trait de coletor e o worker genérico de polling, que roda em
-//! thread própria e entrega amostras por canal, para que a UI nunca bloqueie
-//! em leitura de sensor. Os coletores reais (`hwmon`, `/proc`...) e o ring
-//! buffer chegam na Etapa 3.
+//! Stage 1: collector trait and the generic polling worker, which runs on its
+//! own thread and delivers samples over a channel so the UI never blocks on a
+//! sensor read. The real collectors (`hwmon`, `/proc`...) and the ring buffer
+//! arrive in stage 3.
 
 use crossbeam_channel::{SendTimeoutError, Sender};
 use model::{CancelToken, Sample};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-/// Erros do motor de telemetria.
+/// Telemetry engine errors.
 #[derive(Debug, thiserror::Error)]
 pub enum TelemetryError {
-    #[error("falha de leitura do sensor {sensor}: {source}")]
+    #[error("failed to read sensor {sensor}: {source}")]
     Read {
         sensor: String,
         #[source]
         source: std::io::Error,
     },
-    #[error("valor inválido do sensor {sensor}: {detail}")]
+    #[error("invalid value from sensor {sensor}: {detail}")]
     InvalidValue { sensor: String, detail: String },
-    #[error("sensor indisponível: {0}")]
+    #[error("sensor unavailable: {0}")]
     Unavailable(String),
-    #[error("falha ao iniciar a thread do coletor {collector}")]
+    #[error("failed to spawn the thread for collector {collector}")]
     Spawn {
         collector: String,
         #[source]
@@ -31,46 +31,46 @@ pub enum TelemetryError {
     },
 }
 
-/// Coletor de amostras de um grupo de sensores.
+/// Sample collector for a group of sensors.
 pub trait Collector: Send + 'static {
-    /// Nome estável (usado no nome da thread e em logs).
+    /// Stable name (used for the thread name and in logs).
     fn name(&self) -> &str;
 
-    /// Lê os sensores uma vez. Deve ser rápido e não bloquear por muito tempo.
+    /// Reads the sensors once. Must be fast and must not block for long.
     fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError>;
 }
 
-/// Mensagem enviada pelo worker de telemetria.
+/// Message sent by the telemetry worker.
 #[derive(Debug)]
 pub enum TelemetryEvent {
     Samples(Vec<Sample>),
-    /// Falha de leitura; o worker continua tentando no próximo ciclo.
+    /// Read failure; the worker keeps trying on the next cycle.
     Error {
         collector: String,
         error: TelemetryError,
     },
 }
 
-/// Handle de um worker de telemetria em execução.
+/// Handle to a running telemetry worker.
 ///
-/// # Encerramento
+/// # Shutdown
 ///
-/// O encerramento tem duas fases: [`cancel`](Self::cancel) só sinaliza e
-/// retorna na hora; [`join`](Self::join) espera a thread, o que pode levar o
-/// tempo de um `poll` em andamento (ou até ~50 ms com o canal cheio).
+/// Shutdown has two phases: [`cancel`](Self::cancel) only signals and returns
+/// immediately; [`join`](Self::join) waits for the thread, which can take as
+/// long as an in-flight `poll` (or up to ~50 ms with a full channel).
 ///
-/// Ordem recomendada para a UI (ex.: ao fechar a janela, Etapa 3):
+/// Recommended order for the UI (e.g. when closing the window, stage 3):
 ///
-/// 1. cancelar **todos** os workers primeiro ([`shutdown_all`] faz 1 e 3);
-/// 2. opcionalmente descartar o receptor do canal;
-/// 3. só então fazer `join` em cada handle.
+/// 1. cancel **all** workers first ([`shutdown_all`] does steps 1 and 3);
+/// 2. optionally drop the channel receiver;
+/// 3. only then `join` each handle.
 ///
-/// Assim as esperas se sobrepõem e o tempo total fica no `poll` mais lento,
-/// não na soma deles. Fazer `stop()`/drop em sequência, um handle por vez,
-/// soma as esperas. Para não bloquear o render loop, a UI pode cancelar e
-/// consultar [`is_finished`](Self::is_finished) a cada quadro antes do `join`.
+/// This way the waits overlap and the total time is that of the slowest
+/// `poll`, not their sum. Calling `stop()`/drop sequentially, one handle at a
+/// time, adds the waits up. To avoid blocking the render loop, the UI can
+/// cancel and poll [`is_finished`](Self::is_finished) every frame before `join`.
 ///
-/// O `Drop` cancela e faz `join` como rede de segurança.
+/// `Drop` cancels and joins as a safety net.
 #[derive(Debug)]
 pub struct WorkerHandle {
     cancel: CancelToken,
@@ -82,23 +82,23 @@ impl WorkerHandle {
         &self.cancel
     }
 
-    /// Fase 1: sinaliza o cancelamento sem bloquear.
+    /// Phase 1: signals cancellation without blocking.
     pub fn cancel(&self) {
         self.cancel.cancel();
     }
 
-    /// `true` se a thread já terminou (o `join` não vai bloquear).
+    /// `true` if the thread has already finished (`join` will not block).
     pub fn is_finished(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// Fase 2: espera o término da thread. Também cancela, por segurança,
-    /// para nunca esperar um worker que não foi sinalizado.
+    /// Phase 2: waits for the thread to finish. Also cancels, for safety,
+    /// so it never waits on a worker that was not signalled.
     pub fn join(mut self) {
         self.shutdown();
     }
 
-    /// Cancela e espera (as duas fases para um único worker).
+    /// Cancels and waits (both phases for a single worker).
     pub fn stop(self) {
         self.join();
     }
@@ -106,7 +106,7 @@ impl WorkerHandle {
     fn shutdown(&mut self) {
         self.cancel.cancel();
         if let Some(thread) = self.thread.take() {
-            // Pânico no coletor já foi isolado na thread; nada a propagar.
+            // A panic in the collector is already isolated in its thread; nothing to propagate.
             let _ = thread.join();
         }
     }
@@ -118,8 +118,8 @@ impl Drop for WorkerHandle {
     }
 }
 
-/// Encerra vários workers em duas fases: cancela todos e só depois faz
-/// `join` em cada um, sobrepondo as esperas.
+/// Shuts down several workers in two phases: cancels all of them and only
+/// then joins each one, overlapping the waits.
 pub fn shutdown_all(handles: impl IntoIterator<Item = WorkerHandle>) {
     let handles: Vec<WorkerHandle> = handles.into_iter().collect();
     for handle in &handles {
@@ -130,19 +130,19 @@ pub fn shutdown_all(handles: impl IntoIterator<Item = WorkerHandle>) {
     }
 }
 
-/// Fatia máxima de espera por espaço no canal antes de reconferir o
-/// cancelamento. Limita a latência de `stop()` com o canal cheio.
+/// Maximum wait for channel space before re-checking cancellation. Bounds
+/// `stop()` latency when the channel is full.
 const SEND_SLICE: Duration = Duration::from_millis(50);
 
-/// Envia `event` esperando por espaço no canal em fatias de [`SEND_SLICE`],
-/// reconferindo o cancelamento entre elas.
+/// Sends `event`, waiting for channel space in [`SEND_SLICE`] slices and
+/// re-checking cancellation between them.
 ///
-/// Com o canal cheio e o receptor vivo (UI lenta), o worker aplica
-/// contrapressão em vez de descartar dados: nenhuma amostra ou erro se perde,
-/// e o cancelamento continua sendo atendido em até `SEND_SLICE`. Um `send`
-/// bloqueante comum ignoraria o cancelamento e travaria o `join`.
+/// With a full channel and a live receiver (slow UI), the worker applies
+/// backpressure instead of dropping data: no sample or error is lost, and
+/// cancellation is still honoured within `SEND_SLICE`. A plain blocking `send`
+/// would ignore cancellation and hang `join`.
 ///
-/// Retorna `false` se o worker deve encerrar (cancelado ou sem receptor).
+/// Returns `false` if the worker must exit (cancelled or no receiver).
 fn send_cancellable(
     tx: &Sender<TelemetryEvent>,
     mut event: TelemetryEvent,
@@ -160,8 +160,8 @@ fn send_cancellable(
     }
 }
 
-/// Inicia `collector` em thread dedicada, chamando `poll` a cada `interval`
-/// até o cancelamento ou até o receptor do canal ser descartado.
+/// Starts `collector` on a dedicated thread, calling `poll` every `interval`
+/// until cancelled or until the channel receiver is dropped.
 pub fn spawn_collector<C: Collector>(
     mut collector: C,
     interval: Duration,
@@ -216,7 +216,7 @@ mod tests {
         fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError> {
             self.n += 1;
             if self.n % 2 == 0 {
-                return Err(TelemetryError::Unavailable("par".into()));
+                return Err(TelemetryError::Unavailable("even".into()));
             }
             Ok(vec![Sample {
                 metric: MetricId::new("fake"),
@@ -251,12 +251,12 @@ mod tests {
         let (tx, rx) = crossbeam_channel::bounded(1);
         drop(rx);
         let handle = spawn_collector(Fake { n: 0 }, Duration::from_secs(60), tx).unwrap();
-        // Sem receptor, a thread termina sozinha; stop() não deve travar.
+        // No receiver: the thread exits on its own; stop() must not hang.
         handle.stop();
     }
 
-    /// Executa `f` em outra thread e falha se não terminar em `limit`, para
-    /// que uma regressão de deadlock não pendure o CI.
+    /// Runs `f` on another thread and fails if it does not finish within
+    /// `limit`, so a deadlock regression fails instead of hanging CI.
     fn within<F: FnOnce() + Send + 'static>(limit: Duration, f: F) {
         let (done_tx, done_rx) = crossbeam_channel::bounded(1);
         thread::spawn(move || {
@@ -265,25 +265,25 @@ mod tests {
         });
         done_rx
             .recv_timeout(limit)
-            .expect("operação não terminou no tempo limite");
+            .expect("operation did not finish within the time limit");
     }
 
     #[test]
     fn stop_returns_with_full_bounded_channel() {
         let (tx, rx) = crossbeam_channel::bounded(1);
         let handle = spawn_collector(Fake { n: 0 }, Duration::from_millis(1), tx).unwrap();
-        // Espera o canal encher; o receptor continua vivo e ninguém lê.
+        // Wait for the channel to fill up; the receiver stays alive and nobody reads.
         let deadline = Instant::now() + Duration::from_secs(5);
         while !rx.is_full() {
-            assert!(Instant::now() < deadline, "canal não encheu");
+            assert!(Instant::now() < deadline, "channel did not fill up");
             thread::sleep(Duration::from_millis(5));
         }
-        thread::sleep(Duration::from_millis(20)); // worker bloqueado no envio
+        thread::sleep(Duration::from_millis(20)); // worker is blocked on send
         within(Duration::from_secs(5), move || handle.stop());
         drop(rx);
     }
 
-    /// Coletor cujo `poll` demora, para simular leitura lenta de sensor.
+    /// Collector whose `poll` is slow, simulating a slow sensor read.
     struct Slow;
 
     impl Collector for Slow {
@@ -301,7 +301,7 @@ mod tests {
     fn cancel_is_non_blocking_and_join_finishes() {
         let (tx, _rx) = crossbeam_channel::unbounded();
         let handle = spawn_collector(Slow, Duration::from_secs(60), tx).unwrap();
-        thread::sleep(Duration::from_millis(20)); // dentro do poll lento
+        thread::sleep(Duration::from_millis(20)); // inside the slow poll
         let start = Instant::now();
         handle.cancel();
         assert!(start.elapsed() < Duration::from_millis(100));

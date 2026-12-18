@@ -1,9 +1,10 @@
-//! Modelo de dados compartilhado do rust-probe-panel.
+//! Shared data model for rust-probe-panel.
 //!
-//! Este crate contém apenas tipos (`serde`) e primitivas sem dependências de
-//! sistema. Ele fica na base do grafo de dependências para que os motores
-//! (`core-info`, `telemetry`, `bench`, `stress`) produzam dados no mesmo formato
-//! que o `report` exporta e a `ui` exibe, sem que um motor dependa de outro.
+//! This crate only holds `serde` types and primitives with no system
+//! dependencies. It sits at the bottom of the dependency graph so the engines
+//! (`core-info`, `telemetry`, `bench`, `stress`) produce data in the same
+//! format that `report` exports and `ui` displays, without any engine
+//! depending on another.
 
 pub mod cancel;
 pub mod inventory;

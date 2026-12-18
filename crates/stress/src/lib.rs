@@ -1,27 +1,27 @@
-//! Orquestrador de testes de estresse.
+//! Stress test orchestrator.
 //!
-//! Etapa 1: apenas interfaces. As cargas reais (CPU, RAM, GPU,
-//! armazenamento), o watchdog e o orquestrador combinado chegam na Etapa 5.
+//! Stage 1: interfaces only. The real loads (CPU, RAM, GPU, storage), the
+//! watchdog and the combined orchestrator arrive in stage 5.
 
 use crossbeam_channel::Sender;
 use model::{CancelToken, ParamValue, TestEvent, TestResult};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// Erros do motor de estresse.
+/// Stress engine errors.
 #[derive(Debug, thiserror::Error)]
 pub enum StressError {
-    #[error("parâmetro inválido {name}: {detail}")]
+    #[error("invalid parameter {name}: {detail}")]
     InvalidParameter { name: String, detail: String },
-    #[error("recurso indisponível: {0}")]
+    #[error("resource unavailable: {0}")]
     ResourceUnavailable(String),
-    #[error("limite de segurança atingido: {0}")]
+    #[error("safety limit reached: {0}")]
     SafetyLimit(String),
-    #[error("falha de E/S")]
+    #[error("I/O error")]
     Io(#[from] std::io::Error),
 }
 
-/// Subsistema alvo da carga.
+/// Subsystem targeted by the load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StressTarget {
     Cpu,
@@ -30,13 +30,13 @@ pub enum StressTarget {
     Storage,
 }
 
-/// Limites de parada automática aplicados pelo watchdog.
+/// Automatic stop limits enforced by the watchdog.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SafetyLimits {
     pub max_duration: Duration,
-    /// Temperatura que dispara parada automática, se definida.
+    /// Temperature that triggers an automatic stop, if set.
     pub max_temperature_c: Option<f64>,
-    /// Memória livre mínima a preservar (evita OOM killer na UI).
+    /// Minimum free memory to preserve (keeps the OOM killer away from the UI).
     pub min_free_memory_bytes: u64,
 }
 
@@ -50,19 +50,19 @@ impl Default for SafetyLimits {
     }
 }
 
-/// Configuração de uma execução de estresse.
+/// Configuration of a stress run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StressConfig {
     pub limits: SafetyLimits,
-    /// Parâmetros específicos da carga (threads, padrão de bits...).
+    /// Load-specific parameters (threads, bit pattern...).
     pub parameters: BTreeMap<String, ParamValue>,
 }
 
-/// Carga de estresse executável em thread própria.
+/// Stress load that runs on its own thread.
 ///
-/// A implementação deve verificar `cancel` com frequência, emitir eventos
-/// relevantes por `events` e sempre devolver um [`TestResult`] coerente,
-/// inclusive quando cancelada (`TestStatus::Cancelled`).
+/// Implementations must check `cancel` often, emit relevant events through
+/// `events` and always return a consistent [`TestResult`], including when
+/// cancelled (`TestStatus::Cancelled`).
 pub trait StressWorker: Send {
     fn id(&self) -> &str;
     fn target(&self) -> StressTarget;

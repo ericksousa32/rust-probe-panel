@@ -1,5 +1,5 @@
-//! Dados de EXEMPLO para a tela inicial enquanto não há coleta real
-//! (Etapa 2). Toda origem é `SourceKind::Mock` e a UI exibe um aviso.
+//! SAMPLE data for the start screen until real collection exists (stage 2).
+//! Every origin is `SourceKind::Mock` and the UI shows a warning banner.
 
 use model::inventory::{
     BoardInfo, CacheKind, CpuCache, CpuInfo, DisplayServer, GpuInfo, MemoryInfo, MemoryModule,
@@ -13,7 +13,7 @@ fn m<T>(value: T) -> model::Field<T> {
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// Inventário fictício, claramente marcado como mock.
+/// Fictional inventory, clearly marked as mock.
 pub fn inventory() -> Inventory {
     let dimm = |slot: &str| MemoryModule {
         slot: m(slot.to_owned()),
@@ -21,13 +21,13 @@ pub fn inventory() -> Inventory {
         kind: m("DDR5".to_owned()),
         speed_mts: m(6000),
         configured_speed_mts: m(6000),
-        manufacturer: m("Exemplo Memory Co.".to_owned()),
+        manufacturer: m("Example Memory Co.".to_owned()),
         part_number: m("EX-DDR5-6000".to_owned()),
     };
     Inventory {
         cpus: vec![CpuInfo {
-            vendor: m("ExemploChip".to_owned()),
-            model_name: m("ExemploChip X8 (mock)".to_owned()),
+            vendor: m("ExampleChip".to_owned()),
+            model_name: m("ExampleChip X8 (mock)".to_owned()),
             physical_cores: m(8),
             logical_cores: m(16),
             base_mhz: m(3800.0),
@@ -62,43 +62,43 @@ pub fn inventory() -> Inventory {
             modules: vec![dimm("DIMM A2"), dimm("DIMM B2")],
         }),
         board: Some(BoardInfo {
-            system_vendor: m("Exemplo Systems".to_owned()),
-            product_name: m("Desktop de exemplo".to_owned()),
-            board_vendor: m("Exemplo Boards".to_owned()),
+            system_vendor: m("Example Systems".to_owned()),
+            product_name: m("Example Desktop".to_owned()),
+            board_vendor: m("Example Boards".to_owned()),
             board_name: m("EX-B650 (mock)".to_owned()),
-            bios_vendor: m("Exemplo BIOS".to_owned()),
+            bios_vendor: m("Example BIOS".to_owned()),
             bios_version: m("1.23".to_owned()),
             bios_date: None,
         }),
         storage: vec![StorageDevice {
             name: "nvme0n1".to_owned(),
             kind: StorageKind::Nvme,
-            model: m("SSD NVMe de exemplo".to_owned()),
+            model: m("Example NVMe SSD".to_owned()),
             capacity_bytes: m(1000 * 1000 * 1000 * 1000),
             rotational: m(false),
             link: m("PCIe 4.0 x4".to_owned()),
         }],
         gpus: vec![GpuInfo {
-            vendor: m("ExemploGPU".to_owned()),
-            model: m("ExemploGPU 7700 (mock)".to_owned()),
-            driver: m("exemplo-drm".to_owned()),
+            vendor: m("ExampleGPU".to_owned()),
+            model: m("ExampleGPU 7700 (mock)".to_owned()),
+            driver: m("example-drm".to_owned()),
             pci_slot: m("0000:03:00.0".to_owned()),
             vram_bytes: m(12 * GIB),
         }],
         network: vec![NetworkInterface {
             name: "enp5s0".to_owned(),
             mac: m("00:00:5e:00:53:01".to_owned()),
-            driver: m("exemplo-net".to_owned()),
+            driver: m("example-net".to_owned()),
             link_speed_mbps: m(2500),
             is_wireless: m(false),
         }],
         os: Some(OsInfo {
-            kernel_release: m("6.0.0-exemplo".to_owned()),
-            distro_name: m("Distro de Exemplo".to_owned()),
+            kernel_release: m("6.0.0-example".to_owned()),
+            distro_name: m("Example Distro".to_owned()),
             distro_version: m("1.0".to_owned()),
             init_system: m("systemd".to_owned()),
             display_server: m(DisplayServer::Wayland),
-            graphics_driver: m("Mesa (exemplo)".to_owned()),
+            graphics_driver: m("Mesa (example)".to_owned()),
         }),
     }
 }

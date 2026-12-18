@@ -1,4 +1,4 @@
-//! Binário `rust-probe-panel`: janela desktop em egui/eframe.
+//! `rust-probe-panel` binary: egui/eframe desktop window.
 
 mod app;
 mod filter;
@@ -19,6 +19,6 @@ fn main() -> anyhow::Result<()> {
         options,
         Box::new(|_cc| Ok(Box::new(app::ProbeApp::new()))),
     )
-    // `eframe::Error` não é `Send + Sync`; preserva a mensagem.
-    .map_err(|err| anyhow::anyhow!("falha ao abrir a janela: {err}"))
+    // `eframe::Error` is not `Send + Sync`; keep the message.
+    .map_err(|err| anyhow::anyhow!("failed to open the window: {err}"))
 }

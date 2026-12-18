@@ -1,23 +1,23 @@
-//! Suítes de benchmark.
+//! Benchmark suites.
 //!
-//! Etapa 1: apenas interfaces. As medições reais e o cálculo de
-//! estatísticas chegam na Etapa 4.
+//! Stage 1: interfaces only. The real measurements and the statistics
+//! computation arrive in stage 4.
 
 use model::{CancelToken, ParamValue, TestResult};
 use std::collections::BTreeMap;
 
-/// Erros do motor de benchmark.
+/// Benchmark engine errors.
 #[derive(Debug, thiserror::Error)]
 pub enum BenchError {
-    #[error("parâmetro inválido {name}: {detail}")]
+    #[error("invalid parameter {name}: {detail}")]
     InvalidParameter { name: String, detail: String },
-    #[error("ambiente instável para medição: {0}")]
+    #[error("environment too unstable to measure: {0}")]
     UnstableEnvironment(String),
-    #[error("falha de E/S")]
+    #[error("I/O error")]
     Io(#[from] std::io::Error),
 }
 
-/// Categoria do benchmark.
+/// Benchmark category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BenchCategory {
     Cpu,
@@ -25,12 +25,12 @@ pub enum BenchCategory {
     Storage,
 }
 
-/// Configuração de uma execução.
+/// Configuration of a run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BenchConfig {
-    /// Iterações descartadas para aquecimento.
+    /// Iterations discarded as warm-up.
     pub warmup_iterations: u32,
-    /// Iterações medidas.
+    /// Measured iterations.
     pub iterations: u32,
     pub parameters: BTreeMap<String, ParamValue>,
 }
@@ -45,7 +45,7 @@ impl Default for BenchConfig {
     }
 }
 
-/// Benchmark reprodutível.
+/// Reproducible benchmark.
 pub trait Benchmark: Send {
     fn id(&self) -> &str;
     fn category(&self) -> BenchCategory;

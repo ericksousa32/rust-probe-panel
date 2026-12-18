@@ -1,20 +1,20 @@
-//! Conversão do inventário em linhas chave-valor ("ficha técnica").
+//! Turns the inventory into key/value rows (the "spec sheet").
 
 use crate::nav::Section;
 use model::inventory::{CacheKind, DisplayServer, StorageKind};
 use model::{Field, Inventory, SourceKind};
 
-/// Linha da ficha técnica.
+/// Spec sheet row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub section: Section,
     pub key: String,
     pub value: String,
-    /// Origem legível; `None` quando o dado está indisponível.
+    /// Human-readable origin; `None` when the value is unavailable.
     pub source: Option<String>,
 }
 
-const UNAVAILABLE: &str = "indisponível";
+const UNAVAILABLE: &str = "unavailable";
 
 struct Builder {
     entries: Vec<Entry>,
@@ -54,9 +54,9 @@ fn source_label(kind: SourceKind, locator: Option<&str>) -> String {
         SourceKind::Hwmon => "hwmon",
         SourceKind::Dmi => "DMI",
         SourceKind::Ioctl => "ioctl",
-        SourceKind::VendorLibrary => "biblioteca do fabricante",
-        SourceKind::Command => "comando",
-        SourceKind::Mock => "EXEMPLO (mock)",
+        SourceKind::VendorLibrary => "vendor library",
+        SourceKind::Command => "command",
+        SourceKind::Mock => "SAMPLE (mock)",
     };
     match locator {
         Some(locator) => format!("{kind}: {locator}"),
@@ -72,7 +72,7 @@ fn mhz(value: &f64) -> String {
     format!("{value:.0} MHz")
 }
 
-/// Formata bytes em unidades binárias (KiB, MiB, GiB, TiB).
+/// Formats bytes in binary units (KiB, MiB, GiB, TiB).
 pub fn bytes(value: &u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut size = *value as f64;
@@ -89,10 +89,10 @@ pub fn bytes(value: &u64) -> String {
 }
 
 fn yes_no(value: &bool) -> String {
-    if *value { "sim" } else { "não" }.to_owned()
+    if *value { "yes" } else { "no" }.to_owned()
 }
 
-/// Gera a ficha técnica a partir do inventário.
+/// Builds the spec sheet from the inventory.
 pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
     let mut b = Builder {
         entries: Vec::new(),
@@ -100,41 +100,41 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
 
     for (i, cpu) in inv.cpus.iter().enumerate() {
         let p = if inv.cpus.len() > 1 {
-            format!("Pacote {i} · ")
+            format!("Package {i} · ")
         } else {
             String::new()
         };
         b.push(
             Section::Cpu,
-            format!("{p}Fabricante"),
+            format!("{p}Vendor"),
             &cpu.vendor,
             String::clone,
         );
         b.push(
             Section::Cpu,
-            format!("{p}Modelo"),
+            format!("{p}Model"),
             &cpu.model_name,
             String::clone,
         );
         b.push(
             Section::Cpu,
-            format!("{p}Núcleos físicos"),
+            format!("{p}Physical cores"),
             &cpu.physical_cores,
             number,
         );
         b.push(
             Section::Cpu,
-            format!("{p}Threads lógicas"),
+            format!("{p}Logical threads"),
             &cpu.logical_cores,
             number,
         );
-        b.push(Section::Cpu, format!("{p}Clock base"), &cpu.base_mhz, mhz);
-        b.push(Section::Cpu, format!("{p}Clock máximo"), &cpu.max_mhz, mhz);
+        b.push(Section::Cpu, format!("{p}Base clock"), &cpu.base_mhz, mhz);
+        b.push(Section::Cpu, format!("{p}Max clock"), &cpu.max_mhz, mhz);
         for cache in &cpu.caches {
             let kind = match cache.kind {
-                CacheKind::Data => "dados",
-                CacheKind::Instruction => "instruções",
-                CacheKind::Unified => "unificado",
+                CacheKind::Data => "data",
+                CacheKind::Instruction => "instruction",
+                CacheKind::Unified => "unified",
             };
             b.entries.push(Entry {
                 section: Section::Cpu,
@@ -167,28 +167,28 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             let slot = module
                 .slot
                 .as_ref()
-                .map_or_else(|| format!("Módulo {i}"), |s| s.value.clone());
+                .map_or_else(|| format!("Module {i}"), |s| s.value.clone());
             b.push(
                 Section::Memory,
-                format!("{slot} · Tamanho"),
+                format!("{slot} · Size"),
                 &module.size_bytes,
                 bytes,
             );
             b.push(
                 Section::Memory,
-                format!("{slot} · Tipo"),
+                format!("{slot} · Type"),
                 &module.kind,
                 String::clone,
             );
             b.push(
                 Section::Memory,
-                format!("{slot} · Velocidade"),
+                format!("{slot} · Speed"),
                 &module.speed_mts,
                 |v| format!("{v} MT/s"),
             );
             b.push(
                 Section::Memory,
-                format!("{slot} · Fabricante"),
+                format!("{slot} · Manufacturer"),
                 &module.manufacturer,
                 String::clone,
             );
@@ -204,43 +204,43 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
     if let Some(board) = &inv.board {
         b.push(
             Section::Board,
-            "Fabricante do sistema",
+            "System vendor",
             &board.system_vendor,
             String::clone,
         );
         b.push(
             Section::Board,
-            "Produto",
+            "Product",
             &board.product_name,
             String::clone,
         );
         b.push(
             Section::Board,
-            "Fabricante da placa",
+            "Board vendor",
             &board.board_vendor,
             String::clone,
         );
         b.push(
             Section::Board,
-            "Modelo da placa",
+            "Board model",
             &board.board_name,
             String::clone,
         );
         b.push(
             Section::Board,
-            "BIOS · Fabricante",
+            "BIOS · Vendor",
             &board.bios_vendor,
             String::clone,
         );
         b.push(
             Section::Board,
-            "BIOS · Versão",
+            "BIOS · Version",
             &board.bios_version,
             String::clone,
         );
         b.push(
             Section::Board,
-            "BIOS · Data",
+            "BIOS · Date",
             &board.bios_date,
             String::clone,
         );
@@ -252,30 +252,30 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             StorageKind::Sata => "SATA",
             StorageKind::Usb => "USB",
             StorageKind::Virtual => "virtual",
-            StorageKind::Other => "outro",
+            StorageKind::Other => "other",
         };
         let n = &disk.name;
         b.entries.push(Entry {
             section: Section::Storage,
-            key: format!("{n} · Tipo"),
+            key: format!("{n} · Type"),
             value: kind.to_owned(),
             source: None,
         });
         b.push(
             Section::Storage,
-            format!("{n} · Modelo"),
+            format!("{n} · Model"),
             &disk.model,
             String::clone,
         );
         b.push(
             Section::Storage,
-            format!("{n} · Capacidade"),
+            format!("{n} · Capacity"),
             &disk.capacity_bytes,
             bytes,
         );
         b.push(
             Section::Storage,
-            format!("{n} · Rotacional"),
+            format!("{n} · Rotational"),
             &disk.rotational,
             yes_no,
         );
@@ -291,16 +291,11 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
         let p = format!("GPU {i} · ");
         b.push(
             Section::Gpu,
-            format!("{p}Fabricante"),
+            format!("{p}Vendor"),
             &gpu.vendor,
             String::clone,
         );
-        b.push(
-            Section::Gpu,
-            format!("{p}Modelo"),
-            &gpu.model,
-            String::clone,
-        );
+        b.push(Section::Gpu, format!("{p}Model"), &gpu.model, String::clone);
         b.push(
             Section::Gpu,
             format!("{p}Driver"),
@@ -309,7 +304,7 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
         );
         b.push(
             Section::Gpu,
-            format!("{p}Slot PCI"),
+            format!("{p}PCI slot"),
             &gpu.pci_slot,
             String::clone,
         );
@@ -332,34 +327,34 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
         );
         b.push(
             Section::Network,
-            format!("{n} · Velocidade"),
+            format!("{n} · Speed"),
             &nic.link_speed_mbps,
             |v| format!("{v} Mb/s"),
         );
         b.push(
             Section::Network,
-            format!("{n} · Sem fio"),
+            format!("{n} · Wireless"),
             &nic.is_wireless,
             yes_no,
         );
     }
 
     if let Some(os) = &inv.os {
-        b.push(Section::Os, "Distribuição", &os.distro_name, String::clone);
-        b.push(Section::Os, "Versão", &os.distro_version, String::clone);
+        b.push(Section::Os, "Distribution", &os.distro_name, String::clone);
+        b.push(Section::Os, "Version", &os.distro_version, String::clone);
         b.push(Section::Os, "Kernel", &os.kernel_release, String::clone);
         b.push(Section::Os, "Init", &os.init_system, String::clone);
-        b.push(Section::Os, "Servidor gráfico", &os.display_server, |d| {
+        b.push(Section::Os, "Display server", &os.display_server, |d| {
             match d {
                 DisplayServer::Wayland => "Wayland",
                 DisplayServer::X11 => "X11",
-                DisplayServer::None => "nenhum",
+                DisplayServer::None => "none",
             }
             .to_owned()
         });
         b.push(
             Section::Os,
-            "Driver gráfico",
+            "Graphics driver",
             &os.graphics_driver,
             String::clone,
         );
@@ -387,7 +382,7 @@ mod tests {
                 .filter_map(|e| e.source.as_deref())
                 .all(|s| s.contains("mock"))
         );
-        let bios_date = entries.iter().find(|e| e.key == "BIOS · Data").unwrap();
+        let bios_date = entries.iter().find(|e| e.key == "BIOS · Date").unwrap();
         assert_eq!(bios_date.value, UNAVAILABLE);
         assert!(bios_date.source.is_none());
     }

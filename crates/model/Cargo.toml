@@ -1,6 +1,6 @@
 [package]
 name = "model"
-description = "Tipos de dados compartilhados (inventário, amostras, resultados de teste, relatório)"
+description = "Shared data types (inventory, samples, test results, report)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

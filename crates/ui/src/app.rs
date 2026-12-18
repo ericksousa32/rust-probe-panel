@@ -1,4 +1,4 @@
-//! Estado e renderização da janela principal.
+//! Main window state and rendering.
 
 use crate::filter::{self, Query};
 use crate::mock;
@@ -12,7 +12,7 @@ pub struct ProbeApp {
     sidebar_open: bool,
     inventory: model::Inventory,
     entries: Vec<Entry>,
-    /// `true` enquanto os dados exibidos vierem de `mock`.
+    /// `true` while the displayed data comes from `mock`.
     is_mock: bool,
 }
 
@@ -35,17 +35,17 @@ impl ProbeApp {
             let icon = if self.sidebar_open { "◀" } else { "☰" };
             if ui
                 .button(icon)
-                .on_hover_text("Mostrar/ocultar navegação")
+                .on_hover_text("Show/hide navigation")
                 .clicked()
             {
                 self.sidebar_open = !self.sidebar_open;
             }
             ui.separator();
-            // Reservado para alertas críticos (throttling, ECC, energia) —
-            // alimentado pela telemetria a partir da Etapa 3.
-            ui.weak("Sem alertas");
+            // Reserved for critical alerts (throttling, ECC, power), fed by
+            // telemetry from stage 3 on.
+            ui.weak("No alerts");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.weak("Nenhum teste ativo");
+                ui.weak("No active tests");
             });
         });
     }
@@ -54,7 +54,7 @@ impl ProbeApp {
         ui.add_space(4.0);
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
-                .hint_text("Buscar… (ex.: memoria, nvme)")
+                .hint_text("Search… (e.g. memory, nvme)")
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(4.0);
@@ -63,7 +63,7 @@ impl ProbeApp {
         let groups = filter::filter_tree(TREE, &query, &self.entries);
         egui::ScrollArea::vertical().show(ui, |ui| {
             if groups.is_empty() {
-                ui.weak("Nada encontrado.");
+                ui.weak("No matches.");
             }
             for group in groups {
                 match group.title {
@@ -73,7 +73,7 @@ impl ProbeApp {
                         }
                     }
                     Some(title) => {
-                        // Com busca ativa, força os grupos abertos para mostrar os resultados.
+                        // While searching, force groups open so the results are visible.
                         let open = (!query.is_empty()).then_some(true);
                         egui::CollapsingHeader::new(title)
                             .default_open(true)
@@ -101,21 +101,25 @@ impl ProbeApp {
                 .corner_radius(4.0)
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("DADOS DE EXEMPLO (mock) — a coleta real chega na Etapa 2")
+                        RichText::new("SAMPLE DATA (mock) · real collection arrives in Stage 2")
                             .color(Color32::WHITE)
                             .strong(),
                     );
                 });
             ui.add_space(6.0);
         }
-        ui.heading(self.selected.label());
+        let title = match self.selected {
+            Section::Summary => "Overview",
+            section => section.label(),
+        };
+        ui.heading(title);
         ui.separator();
 
         egui::ScrollArea::vertical().show(ui, |ui| match self.selected {
             Section::Summary => self.overview(ui),
-            Section::Sensors => planned(ui, "Telemetria em tempo real", 3),
-            Section::Benchmarks => planned(ui, "Suíte de benchmarks", 4),
-            Section::Stress => planned(ui, "Testes de estresse", 5),
+            Section::Sensors => planned(ui, "Real-time telemetry", 3),
+            Section::Benchmarks => planned(ui, "Benchmark suite", 4),
+            Section::Stress => planned(ui, "Stress tests", 5),
             section => self.sheet(ui, section),
         });
     }
@@ -125,33 +129,33 @@ impl ProbeApp {
             self.entries
                 .iter()
                 .find(|e| e.section == section && e.key.ends_with(key))
-                .map_or("indisponível", |e| e.value.as_str())
+                .map_or("unavailable", |e| e.value.as_str())
         };
         let cards: [(&str, String); 6] = [
             (
                 "CPU",
                 format!(
-                    "{} · {} núcleos / {} threads",
-                    first(Section::Cpu, "Modelo"),
-                    first(Section::Cpu, "Núcleos físicos"),
-                    first(Section::Cpu, "Threads lógicas")
+                    "{} · {} cores / {} threads",
+                    first(Section::Cpu, "Model"),
+                    first(Section::Cpu, "Physical cores"),
+                    first(Section::Cpu, "Logical threads")
                 ),
             ),
-            ("Memória", first(Section::Memory, "Total").to_owned()),
+            ("Memory", first(Section::Memory, "Total").to_owned()),
             (
-                "Placa-mãe",
-                first(Section::Board, "Modelo da placa").to_owned(),
+                "Motherboard",
+                first(Section::Board, "Board model").to_owned(),
             ),
             (
-                "Armazenamento",
-                format!("{} dispositivo(s)", self.inventory.storage.len()),
+                "Storage",
+                format!("{} device(s)", self.inventory.storage.len()),
             ),
-            ("GPU", first(Section::Gpu, "Modelo").to_owned()),
+            ("GPU", first(Section::Gpu, "Model").to_owned()),
             (
-                "Sistema",
+                "System",
                 format!(
                     "{} · kernel {}",
-                    first(Section::Os, "Distribuição"),
+                    first(Section::Os, "Distribution"),
                     first(Section::Os, "Kernel")
                 ),
             ),
@@ -173,7 +177,7 @@ impl ProbeApp {
         let query = Query::new(&self.search);
         let rows = filter::visible_entries(&query, section, &self.entries);
         if rows.is_empty() {
-            ui.weak("Nenhum item para exibir.");
+            ui.weak("No items to display.");
             return;
         }
         egui::Grid::new(("sheet", section))
@@ -181,9 +185,9 @@ impl ProbeApp {
             .striped(true)
             .spacing([24.0, 6.0])
             .show(ui, |ui| {
-                ui.label(RichText::new("Campo").strong());
-                ui.label(RichText::new("Valor").strong());
-                ui.label(RichText::new("Origem").strong());
+                ui.label(RichText::new("Field").strong());
+                ui.label(RichText::new("Value").strong());
+                ui.label(RichText::new("Source").strong());
                 ui.end_row();
                 for entry in rows {
                     ui.label(&entry.key);
@@ -196,14 +200,14 @@ impl ProbeApp {
 }
 
 fn planned(ui: &mut egui::Ui, what: &str, stage: u8) {
-    ui.weak(format!("{what}: disponível a partir da Etapa {stage}."));
+    ui.weak(format!("{what}: available from Stage {stage}."));
 }
 
 impl eframe::App for ProbeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::top("alerts").show(ui, |ui| self.alert_bar(ui));
-        // Cópia local: o painel pode alterar o estado (arrastar para fechar)
-        // enquanto o closure empresta `self`.
+        // Local copy: the panel may change the state (drag to close) while the
+        // closure borrows `self`.
         let mut sidebar_open = self.sidebar_open;
         egui::Panel::left("navigation")
             .resizable(true)

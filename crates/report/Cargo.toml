@@ -1,6 +1,6 @@
 [package]
 name = "report"
-description = "Exportação e comparação de relatórios"
+description = "Report export and comparison"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

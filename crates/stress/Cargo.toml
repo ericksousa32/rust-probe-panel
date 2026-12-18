@@ -1,6 +1,6 @@
 [package]
 name = "stress"
-description = "Orquestrador de testes de estresse"
+description = "Stress test orchestrator"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

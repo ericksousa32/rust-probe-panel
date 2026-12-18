@@ -1,6 +1,6 @@
 [package]
 name = "bench"
-description = "Suítes de benchmark reprodutíveis"
+description = "Reproducible benchmark suites"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

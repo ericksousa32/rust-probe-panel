@@ -1,6 +1,6 @@
-//! Estrutura da árvore de navegação lateral.
+//! Structure of the sidebar navigation tree.
 
-/// Seção navegável do painel.
+/// Navigable panel section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
     Summary,
@@ -19,46 +19,46 @@ pub enum Section {
 impl Section {
     pub fn label(self) -> &'static str {
         match self {
-            Section::Summary => "Resumo",
+            Section::Summary => "Summary",
             Section::Cpu => "CPU",
-            Section::Memory => "Memória",
-            Section::Board => "Placa-mãe/BIOS",
-            Section::Storage => "Armazenamento",
+            Section::Memory => "Memory",
+            Section::Board => "Motherboard/BIOS",
+            Section::Storage => "Storage",
             Section::Gpu => "GPU",
-            Section::Network => "Rede",
-            Section::Os => "SO/Kernel",
-            Section::Sensors => "Sensores",
+            Section::Network => "Network",
+            Section::Os => "OS/Kernel",
+            Section::Sensors => "Sensors",
             Section::Benchmarks => "Benchmarks",
-            Section::Stress => "Estresse",
+            Section::Stress => "Stress",
         }
     }
 
-    /// Sinônimos aceitos pela busca além do rótulo.
+    /// Synonyms accepted by the search besides the label.
     pub fn keywords(self) -> &'static [&'static str] {
         match self {
-            Section::Summary => &["visão geral", "overview"],
-            Section::Cpu => &["processador", "núcleos", "cores"],
+            Section::Summary => &["overview", "dashboard"],
+            Section::Cpu => &["processor", "cores", "threads"],
             Section::Memory => &["ram", "dimm", "swap"],
-            Section::Board => &["placa mãe", "motherboard", "bios", "dmi", "smbios"],
-            Section::Storage => &["disco", "ssd", "nvme", "sata"],
-            Section::Gpu => &["vídeo", "placa de vídeo", "graphics"],
-            Section::Network => &["network", "ethernet", "wi-fi", "wifi"],
-            Section::Os => &["sistema", "kernel", "distro", "linux"],
-            Section::Sensors => &["temperatura", "ventoinha", "tensão", "hwmon"],
-            Section::Benchmarks => &["desempenho", "bench"],
-            Section::Stress => &["stress", "estabilidade", "carga"],
+            Section::Board => &["mainboard", "bios", "uefi", "dmi", "smbios"],
+            Section::Storage => &["disk", "drive", "ssd", "nvme", "sata"],
+            Section::Gpu => &["graphics", "video card", "display adapter"],
+            Section::Network => &["ethernet", "wi-fi", "wifi", "nic"],
+            Section::Os => &["system", "kernel", "distro", "linux"],
+            Section::Sensors => &["temperature", "fan", "voltage", "hwmon"],
+            Section::Benchmarks => &["performance", "bench"],
+            Section::Stress => &["stability", "load", "burn-in"],
         }
     }
 }
 
-/// Grupo da árvore. Grupos sem título exibem as seções na raiz.
+/// Tree group. Groups without a title show their sections at the root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NavGroup {
     pub title: Option<&'static str>,
     pub sections: &'static [Section],
 }
 
-/// Árvore completa, na ordem de exibição.
+/// Full tree, in display order.
 pub const TREE: &[NavGroup] = &[
     NavGroup {
         title: None,
@@ -80,11 +80,11 @@ pub const TREE: &[NavGroup] = &[
         sections: &[Section::Os],
     },
     NavGroup {
-        title: Some("Monitoramento"),
+        title: Some("Monitoring"),
         sections: &[Section::Sensors],
     },
     NavGroup {
-        title: Some("Testes"),
+        title: Some("Tests"),
         sections: &[Section::Benchmarks, Section::Stress],
     },
 ];

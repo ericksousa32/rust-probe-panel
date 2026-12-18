@@ -1,4 +1,4 @@
-//! Envelope versionado do relatório (snapshot exportável).
+//! Versioned report envelope (exportable snapshot).
 
 use crate::inventory::Inventory;
 use crate::sample::Sample;
@@ -6,15 +6,15 @@ use crate::test_result::TestResult;
 use crate::time::UnixMillis;
 use serde::{Deserialize, Serialize};
 
-/// Versão atual do schema do relatório. Incrementar a cada mudança
-/// incompatível nos tipos serializados.
+/// Current report schema version. Bump on every incompatible change to the
+/// serialized types.
 pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
     pub schema_version: u32,
     pub generated_at: UnixMillis,
-    /// Versão do rust-probe-panel que gerou o relatório.
+    /// Version of rust-probe-panel that generated the report.
     pub tool_version: String,
     #[serde(default)]
     pub inventory: Option<Inventory>,
@@ -25,7 +25,7 @@ pub struct Report {
 }
 
 impl Report {
-    /// Relatório vazio na versão de schema atual.
+    /// Empty report at the current schema version.
     pub fn new(tool_version: impl Into<String>) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,

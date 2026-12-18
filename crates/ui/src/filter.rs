@@ -1,11 +1,11 @@
-//! Lógica da busca instantânea, separada da renderização para ser testável
-//! sem display.
+//! Instant search logic, kept apart from rendering so it can be tested
+//! without a display.
 
 use crate::nav::{NavGroup, Section};
 use crate::sheet::Entry;
 
-/// Normaliza texto para comparação: minúsculas e sem acentos comuns do
-/// português, para que "memoria" encontre "Memória".
+/// Normalizes text for comparison: lowercase and common Latin accents
+/// folded, so "cafe" also finds "Café".
 pub fn normalize(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
@@ -22,8 +22,8 @@ pub fn normalize(text: &str) -> String {
         .collect()
 }
 
-/// Consulta de busca já normalizada. Todos os termos (separados por espaço)
-/// precisam aparecer no texto, em qualquer ordem.
+/// Normalized search query. Every term (whitespace-separated) must appear in
+/// the text, in any order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Query {
     terms: Vec<String>,
@@ -43,7 +43,7 @@ impl Query {
         self.terms.is_empty()
     }
 
-    /// `true` se todos os termos ocorrem em algum dos textos.
+    /// `true` if every term occurs in one of the texts.
     pub fn matches_any(&self, texts: &[&str]) -> bool {
         if self.is_empty() {
             return true;
@@ -61,8 +61,8 @@ impl Query {
     fn matches_section_name(&self, section: Section) -> bool {
         let mut texts = vec![section.label()];
         texts.extend_from_slice(section.keywords());
-        // Cada sinônimo é avaliado sozinho, para "placa video" não casar
-        // pedaços de sinônimos diferentes.
+        // Each synonym is checked on its own, so "video adapter" does not match
+        // pieces of different synonyms.
         texts.iter().any(|t| self.matches_any(&[t]))
     }
 
@@ -71,14 +71,14 @@ impl Query {
     }
 }
 
-/// Grupo da árvore após o filtro.
+/// Tree group after filtering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VisibleGroup {
     pub title: Option<&'static str>,
     pub sections: Vec<Section>,
 }
 
-/// Seção visível se o nome/sinônimo casar ou se algum item dela casar.
+/// A section is visible if its name/synonym matches or any of its items does.
 pub fn section_visible(query: &Query, section: Section, entries: &[Entry]) -> bool {
     query.is_empty()
         || query.matches_section_name(section)
@@ -87,8 +87,8 @@ pub fn section_visible(query: &Query, section: Section, entries: &[Entry]) -> bo
             .any(|e| e.section == section && query.matches_entry(e))
 }
 
-/// Filtra a árvore. Se o título do grupo casar, o grupo aparece inteiro.
-/// Grupos sem seções visíveis somem.
+/// Filters the tree. If a group title matches, the whole group is shown.
+/// Groups with no visible sections are hidden.
 pub fn filter_tree(tree: &[NavGroup], query: &Query, entries: &[Entry]) -> Vec<VisibleGroup> {
     tree.iter()
         .filter_map(|group| {
@@ -108,8 +108,8 @@ pub fn filter_tree(tree: &[NavGroup], query: &Query, entries: &[Entry]) -> Vec<V
         .collect()
 }
 
-/// Itens de uma seção a exibir. Se a busca casou com o nome da seção, todos
-/// aparecem; caso contrário, só os itens que casam.
+/// Items of a section to display. If the query matched the section name, all
+/// of them are shown; otherwise only the matching items.
 pub fn visible_entries<'a>(
     query: &Query,
     section: Section,
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn normalize_folds_case_and_accents() {
-        assert_eq!(normalize("Memória Placa-Mãe ÇÃO"), "memoria placa-mae cao");
+        assert_eq!(normalize("Café CRÈME Ñandú Ação"), "cafe creme nandu acao");
     }
 
     #[test]
@@ -156,19 +156,19 @@ mod tests {
     }
 
     #[test]
-    fn matches_label_without_accent() {
-        assert_eq!(visible_sections("memoria"), vec![Section::Memory]);
+    fn matches_label_prefix_case_insensitive() {
+        assert_eq!(visible_sections("mem"), vec![Section::Memory]);
     }
 
     #[test]
     fn matches_keyword() {
         assert_eq!(visible_sections("kernel"), vec![Section::Os]);
-        assert!(visible_sections("temperatura").contains(&Section::Sensors));
+        assert!(visible_sections("temperature").contains(&Section::Sensors));
     }
 
     #[test]
     fn matches_item_value_inside_section() {
-        // "DDR5" só existe como valor de item da seção Memória.
+        // "DDR5" only exists as an item value in the Memory section.
         assert_eq!(visible_sections("ddr5"), vec![Section::Memory]);
         assert_eq!(visible_sections("pcie 4.0"), vec![Section::Storage]);
     }
@@ -176,14 +176,14 @@ mod tests {
     #[test]
     fn group_title_shows_all_children() {
         assert_eq!(
-            visible_sections("testes"),
+            visible_sections("tests"),
             vec![Section::Benchmarks, Section::Stress]
         );
     }
 
     #[test]
     fn no_match_hides_everything() {
-        assert!(visible_sections("xyz-inexistente").is_empty());
+        assert!(visible_sections("xyz-missing").is_empty());
     }
 
     #[test]
@@ -198,15 +198,15 @@ mod tests {
             .iter()
             .filter(|e| e.section == Section::Memory)
             .count();
-        let by_name = visible_entries(&Query::new("memória"), Section::Memory, &entries);
+        let by_name = visible_entries(&Query::new("MEMORY"), Section::Memory, &entries);
         assert_eq!(by_name.len(), all_memory);
     }
 
     #[test]
     fn multiple_terms_must_all_match() {
         let entries = entries();
-        let rows = visible_entries(&Query::new("bios versao"), Section::Board, &entries);
+        let rows = visible_entries(&Query::new("bios version"), Section::Board, &entries);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].key, "BIOS · Versão");
+        assert_eq!(rows[0].key, "BIOS · Version");
     }
 }

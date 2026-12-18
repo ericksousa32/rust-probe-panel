@@ -1,4 +1,4 @@
-//! Round-trip serde dos tipos principais do modelo.
+//! Serde round-trip of the main model types.
 
 use model::inventory::{
     BoardInfo, CacheKind, CpuCache, CpuInfo, DisplayServer, GpuInfo, MemoryInfo, MemoryModule,
@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 fn roundtrip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) {
-    let json = serde_json::to_string(value).expect("serializa");
-    let back: T = serde_json::from_str(&json).expect("desserializa");
+    let json = serde_json::to_string(value).expect("serialize");
+    let back: T = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(&back, value, "json: {json}");
 }
 
@@ -106,7 +106,7 @@ fn test_result(status: TestStatus) -> TestResult {
     parameters.insert("pattern".into(), ParamValue::Text("walking-ones".into()));
     TestResult {
         id: "stress.memory.pattern".into(),
-        name: "RAM: padrões de bits".into(),
+        name: "RAM: bit patterns".into(),
         kind: TestKind::Stress,
         parameters,
         started_at: UnixMillis(1),
@@ -128,7 +128,7 @@ fn test_result(status: TestStatus) -> TestResult {
             timestamp: UnixMillis(30_000),
             severity: Severity::Critical,
             code: "thermal_limit".into(),
-            message: "95 °C atingido".into(),
+            message: "95 °C reached".into(),
         }],
     }
 }
@@ -175,10 +175,10 @@ fn report_roundtrip() {
 #[test]
 fn missing_optional_fields_default() {
     let json = r#"{"schema_version":1,"generated_at":0,"tool_version":"x"}"#;
-    let report: Report = serde_json::from_str(json).expect("relatório mínimo");
+    let report: Report = serde_json::from_str(json).expect("minimal report");
     assert!(report.inventory.is_none() && report.samples.is_empty() && report.tests.is_empty());
 
-    let inv: Inventory = serde_json::from_str(r#"{"cpus":[{}]}"#).expect("cpu vazia");
+    let inv: Inventory = serde_json::from_str(r#"{"cpus":[{}]}"#).expect("empty cpu");
     assert!(inv.cpus[0].model_name.is_none());
 }
 

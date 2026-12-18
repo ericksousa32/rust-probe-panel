@@ -1,16 +1,16 @@
-//! Inventário estático de hardware e software.
+//! Static hardware and software inventory.
 //!
-//! Todos os campos que dependem de uma fonte externa são [`Field`]: `None`
-//! quando a fonte não existe, não é acessível sem privilégio ou falhou.
+//! Every field that depends on an external source is a [`Field`]: `None`
+//! when the source does not exist, is not readable without privileges, or failed.
 
 use crate::source::Field;
 use serde::{Deserialize, Serialize};
 
-/// Ficha técnica completa da máquina.
+/// Complete hardware/software spec sheet of the machine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Inventory {
-    /// Um item por pacote (soquete) de CPU.
+    /// One entry per CPU package (socket).
     pub cpus: Vec<CpuInfo>,
     pub memory: Option<MemoryInfo>,
     pub board: Option<BoardInfo>,
@@ -48,7 +48,7 @@ pub struct CpuCache {
     pub level: u8,
     pub kind: CacheKind,
     pub size_kib: u64,
-    /// Quantas instâncias desse cache existem no pacote.
+    /// How many instances of this cache exist in the package.
     pub instances: u32,
 }
 
@@ -57,7 +57,7 @@ pub struct CpuCache {
 pub struct MemoryInfo {
     pub total_bytes: Field<u64>,
     pub swap_total_bytes: Field<u64>,
-    /// Módulos físicos (normalmente via DMI; vazio sem privilégio).
+    /// Physical modules (usually via DMI; empty without privileges).
     pub modules: Vec<MemoryModule>,
 }
 
@@ -66,11 +66,11 @@ pub struct MemoryInfo {
 pub struct MemoryModule {
     pub slot: Field<String>,
     pub size_bytes: Field<u64>,
-    /// Tipo (ex.: `DDR5`).
+    /// Type (e.g. `DDR5`).
     pub kind: Field<String>,
-    /// Velocidade reportada em MT/s.
+    /// Reported speed in MT/s.
     pub speed_mts: Field<u32>,
-    /// Velocidade configurada em MT/s.
+    /// Configured speed in MT/s.
     pub configured_speed_mts: Field<u32>,
     pub manufacturer: Field<String>,
     pub part_number: Field<String>,
@@ -100,7 +100,7 @@ pub enum StorageKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StorageDevice {
-    /// Nome do dispositivo no kernel (ex.: `nvme0n1`).
+    /// Kernel device name (e.g. `nvme0n1`).
     pub name: String,
     pub kind: StorageKind,
     #[serde(default)]
@@ -109,7 +109,7 @@ pub struct StorageDevice {
     pub capacity_bytes: Field<u64>,
     #[serde(default)]
     pub rotational: Field<bool>,
-    /// Link PCIe/SATA negociado (ex.: `PCIe 4.0 x4`).
+    /// Negotiated PCIe/SATA link (e.g. `PCIe 4.0 x4`).
     #[serde(default)]
     pub link: Field<String>,
 }
