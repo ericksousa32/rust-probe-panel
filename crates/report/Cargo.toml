@@ -1,5 +1,6 @@
 [package]
 name = "report"
+description = "Exportação e comparação de relatórios"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +9,10 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
