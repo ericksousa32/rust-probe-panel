@@ -1,5 +1,6 @@
 [package]
 name = "telemetry"
+description = "Motor de telemetria de sensores em tempo real"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +9,9 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+crossbeam-channel.workspace = true
+model.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

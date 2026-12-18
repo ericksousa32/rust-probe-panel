@@ -1,5 +1,6 @@
 [package]
 name = "bench"
+description = "Suítes de benchmark reprodutíveis"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+model.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
