@@ -51,8 +51,26 @@ pub enum TelemetryEvent {
     },
 }
 
-/// Handle de um worker em execução. Cancela e aguarda a thread ao ser
-/// descartado.
+/// Handle de um worker de telemetria em execução.
+///
+/// # Encerramento
+///
+/// O encerramento tem duas fases: [`cancel`](Self::cancel) só sinaliza e
+/// retorna na hora; [`join`](Self::join) espera a thread, o que pode levar o
+/// tempo de um `poll` em andamento (ou até ~50 ms com o canal cheio).
+///
+/// Ordem recomendada para a UI (ex.: ao fechar a janela, Etapa 3):
+///
+/// 1. cancelar **todos** os workers primeiro ([`shutdown_all`] faz 1 e 3);
+/// 2. opcionalmente descartar o receptor do canal;
+/// 3. só então fazer `join` em cada handle.
+///
+/// Assim as esperas se sobrepõem e o tempo total fica no `poll` mais lento,
+/// não na soma deles. Fazer `stop()`/drop em sequência, um handle por vez,
+/// soma as esperas. Para não bloquear o render loop, a UI pode cancelar e
+/// consultar [`is_finished`](Self::is_finished) a cada quadro antes do `join`.
+///
+/// O `Drop` cancela e faz `join` como rede de segurança.
 #[derive(Debug)]
 pub struct WorkerHandle {
     cancel: CancelToken,
@@ -64,9 +82,25 @@ impl WorkerHandle {
         &self.cancel
     }
 
-    /// Cancela e espera o término da thread.
-    pub fn stop(mut self) {
+    /// Fase 1: sinaliza o cancelamento sem bloquear.
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    /// `true` se a thread já terminou (o `join` não vai bloquear).
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Fase 2: espera o término da thread. Também cancela, por segurança,
+    /// para nunca esperar um worker que não foi sinalizado.
+    pub fn join(mut self) {
         self.shutdown();
+    }
+
+    /// Cancela e espera (as duas fases para um único worker).
+    pub fn stop(self) {
+        self.join();
     }
 
     fn shutdown(&mut self) {
@@ -81,6 +115,18 @@ impl WorkerHandle {
 impl Drop for WorkerHandle {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+/// Encerra vários workers em duas fases: cancela todos e só depois faz
+/// `join` em cada um, sobrepondo as esperas.
+pub fn shutdown_all(handles: impl IntoIterator<Item = WorkerHandle>) {
+    let handles: Vec<WorkerHandle> = handles.into_iter().collect();
+    for handle in &handles {
+        handle.cancel();
+    }
+    for handle in handles {
+        handle.join();
     }
 }
 
@@ -235,5 +281,43 @@ mod tests {
         thread::sleep(Duration::from_millis(20)); // worker bloqueado no envio
         within(Duration::from_secs(5), move || handle.stop());
         drop(rx);
+    }
+
+    /// Coletor cujo `poll` demora, para simular leitura lenta de sensor.
+    struct Slow;
+
+    impl Collector for Slow {
+        fn name(&self) -> &str {
+            "slow"
+        }
+
+        fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError> {
+            thread::sleep(Duration::from_millis(200));
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn cancel_is_non_blocking_and_join_finishes() {
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let handle = spawn_collector(Slow, Duration::from_secs(60), tx).unwrap();
+        thread::sleep(Duration::from_millis(20)); // dentro do poll lento
+        let start = Instant::now();
+        handle.cancel();
+        assert!(start.elapsed() < Duration::from_millis(100));
+        assert!(handle.cancel_token().is_cancelled());
+        within(Duration::from_secs(5), move || handle.join());
+    }
+
+    #[test]
+    fn shutdown_all_cancels_every_worker_before_joining() {
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let handles: Vec<WorkerHandle> = (0..4)
+            .map(|_| spawn_collector(Slow, Duration::from_secs(60), tx.clone()).unwrap())
+            .collect();
+        let tokens: Vec<CancelToken> = handles.iter().map(|h| h.cancel_token().clone()).collect();
+        thread::sleep(Duration::from_millis(20));
+        within(Duration::from_secs(5), move || shutdown_all(handles));
+        assert!(tokens.iter().all(CancelToken::is_cancelled));
     }
 }
