@@ -32,6 +32,15 @@ impl TestStatus {
 }
 
 /// Valor de parâmetro de teste.
+///
+/// Serializado sem tag (`untagged`), o que traz limites conhecidos:
+/// - inteiros acima de `i64::MAX` (ex.: `u64` grandes) não cabem em `Int` e
+///   voltam do JSON como `Float`, com perda de precisão;
+/// - um `Float` com valor inteiro escrito à mão sem casa decimal (`2`) é lido
+///   como `Int`; o que este crate serializa (`2.0`) volta como `Float`;
+/// - `NaN` e infinitos não existem em JSON (`serde_json` grava `null`, que
+///   não volta como `ParamValue`). Quem cria parâmetros nas Etapas 4/5 deve
+///   rejeitar valores não finitos antes de gravar o resultado.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
