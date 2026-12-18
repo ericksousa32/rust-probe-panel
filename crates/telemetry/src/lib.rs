@@ -215,7 +215,7 @@ mod tests {
 
         fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError> {
             self.n += 1;
-            if self.n % 2 == 0 {
+            if self.n.is_multiple_of(2) {
                 return Err(TelemetryError::Unavailable("even".into()));
             }
             Ok(vec![Sample {
