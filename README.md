@@ -55,9 +55,12 @@ podman run --rm -v "$PWD":/src:ro,Z -w /src \
 
 To **open the window** on your host, you need these runtime libraries:
 
-- `libxkbcommon`
-- Wayland client libraries (`libwayland-client`)
-- `libGL` (the system OpenGL driver)
+- A graphics driver that exposes **Vulkan** (`libvulkan`) or **OpenGL/EGL**. The app renders through `wgpu` (Vulkan), with OpenGL/EGL as a fallback.
+- `libxkbcommon`, plus `libwayland-client` for Wayland, or the X11 libraries (`libX11`, `libxkbcommon-x11`) for X11.
+
+The libraries are loaded at runtime, so the build itself does not need them.
+
+> **Not yet validated:** this list comes from the dependency design (`eframe` uses `wgpu`, with an OpenGL/EGL fallback). It has not been tested on a real desktop session yet.
 
 Then, from the project directory with Rust installed:
 
