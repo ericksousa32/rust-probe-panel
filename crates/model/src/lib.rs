@@ -1,0 +1,1 @@
+//! Crate `model` (esqueleto).

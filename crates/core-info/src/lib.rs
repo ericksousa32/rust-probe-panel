@@ -1,0 +1,1 @@
+//! Crate `core-info` (esqueleto).
