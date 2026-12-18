@@ -18,7 +18,7 @@ env:
 
 jobs:
   fmt:
-    name: Formatação (rustfmt)
+    name: Formatting (rustfmt)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
-    name: Testes
+    name: Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +48,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   msrv:
-    name: MSRV (Rust 1.85)
+    name: MSRV check (Rust 1.85)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
