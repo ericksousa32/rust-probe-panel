@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "GPL-3.0-only"
+repository = "https://github.com/ericksousa32/rust-probe-panel"
+
+[workspace.dependencies]
+# Internal crates (add the others once they have a consumer)
+model = { path = "crates/model" }
+
+# External
+anyhow = "1.0"
+crossbeam-channel = "0.5"
+eframe = "0.38"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
