@@ -1,35 +1,42 @@
 # rust-probe-panel
 
-Ferramenta para Linux, escrita em Rust, que reúne **inventário de hardware e software**, **telemetria de sensores em tempo real**, **benchmarks reprodutíveis** e **testes de estresse**, tudo numa interface desktop única.
+A modular Linux system profiler, real-time sensor monitor, and hardware stress-testing suite, written in Rust. It brings **hardware and software inventory**, **live sensor telemetry**, **reproducible benchmarks** and **stress tests** into one desktop app.
 
-> **Status: Etapa 1, fundação.** A interface mostra **dados de exemplo (mock)**. Ainda não há leitura real de sensores, benchmarks ou estresse, que virão nas Etapas 2 a 6.
+> **Status: Stage 1, foundation.** The app shows **sample data (mock)**. Real sensor reads, benchmarks and stress tests come in Stages 2 to 6.
 
-## Arquitetura
+## Architecture
 
-O projeto é um workspace Cargo com um crate por responsabilidade. A interface fica separada dos workers, para que uma carga térmica ou de memória não trave a tela.
+The project is a Cargo workspace with one crate per responsibility. The UI is kept apart from the workers, so a heavy thermal or memory load cannot freeze the window.
 
-| Crate | Responsabilidade |
-|-------|------------------|
-| `model` | Tipos compartilhados em `serde`: inventário, amostras temporais, resultados de teste e formato do relatório. |
-| `core-info` | Inventário estático de hardware, kernel, drivers e ambiente gráfico. |
-| `telemetry` | Coleta de temperaturas, clocks, tensões, ventoinhas e uso, com histórico circular. |
-| `stress` | Orquestrador de cargas (CPU, RAM, GPU, armazenamento) com cancelamento limpo e watchdog. |
-| `bench` | Suítes de benchmark (memória, CPU, armazenamento) com estatísticas e metadados do ambiente. |
-| `report` | Exportação e comparação de relatórios (JSON agora; Markdown e HTML depois). |
-| `ui` | Interface desktop em `egui`/`eframe`, gera o binário `rust-probe-panel`. |
+| Crate | Responsibility |
+|-------|----------------|
+| `model` | Shared `serde` types: inventory, time-series samples, test results and the report format. |
+| `core-info` | Static inventory of hardware, kernel, drivers and the graphical environment. |
+| `telemetry` | Collection of temperatures, clocks, voltages, fan speeds and usage, with a circular history. |
+| `stress` | Load orchestrator (CPU, RAM, GPU, storage) with clean cancellation and a watchdog. |
+| `bench` | Benchmark suites (memory, CPU, storage) with statistics and environment metadata. |
+| `report` | Report export and comparison (JSON now; Markdown and HTML later). |
+| `ui` | Desktop interface in `egui`/`eframe`; builds the `rust-probe-panel` binary. |
+
+## Interface
+
+- **Sidebar tree:** Summary, CPU, Memory, Motherboard/BIOS, Storage, GPU, Network, OS/Kernel, Sensors, Benchmarks and Stress, grouped under Hardware, Software, Monitoring and Tests.
+- **Summary** opens on the "Overview" screen.
+- **Top bar:** shows "No alerts" or "No active tests".
+- A "SAMPLE DATA (mock)" banner marks the data as fake for now.
 
 ## Roadmap
 
-1. **Fundação do workspace e modelo de dados** (atual): esqueleto, tipos, relatórios e shell da interface.
-2. **Inventário estático:** CPU, memória, placa-mãe, armazenamento, PCIe e software.
-3. **Telemetria em tempo real:** leitura de `/sys`, `/proc` e `hwmon`, com detecção de throttling.
-4. **Benchmarks reprodutíveis:** CPU, largura de banda e latência de memória, e I/O em diretórios de teste explícitos.
-5. **Estresse:** CPU, RAM (com verificação de integridade) e GPU, com limite de temperatura e parada automática.
-6. **Relatórios e empacotamento:** snapshots, comparação entre execuções, modo CLI e documentação de permissões.
+1. **Stage 1, workspace foundation and data model** (current): skeleton, types, reports and the UI shell.
+2. **Stage 2, static inventory:** CPU, memory, motherboard, storage, PCIe and software.
+3. **Stage 3, real-time telemetry:** reads from `/sys`, `/proc` and `hwmon`, with throttling detection.
+4. **Stage 4, reproducible benchmarks:** CPU, memory bandwidth and latency, and I/O in explicit test directories.
+5. **Stage 5, stress testing:** CPU, RAM (with integrity checks) and GPU, with temperature limits and automatic stop.
+6. **Stage 6, reports and packaging:** snapshots, comparison between runs, a headless CLI mode and permission docs.
 
-## Como compilar e testar
+## Build and test
 
-Os testes rodam em container descartável, sem instalar nada no sistema. A flag `--locked` garante que o `Cargo.lock` seja respeitado:
+Tests run in a disposable container, so nothing is installed on your system. The `--locked` flag makes sure `Cargo.lock` is respected:
 
 ```sh
 podman run --rm -v "$PWD":/src:ro,Z -w /src \
@@ -41,25 +48,25 @@ podman run --rm -v "$PWD":/src:ro,Z -w /src \
          cargo test --workspace --locked'
 ```
 
-- A versão mínima do Rust (MSRV) é **1.85**, definida em `rust-version` no `Cargo.toml`.
-- O build não exige bibliotecas de desenvolvimento do sistema.
+- The minimum supported Rust version (MSRV) is declared as **1.85** in `rust-version` in `Cargo.toml`.
+- The build does not need system development libraries.
 
-## Como rodar a interface
+## Run the app
 
-Para **abrir a janela** no host, é preciso ter estas bibliotecas em tempo de execução:
+To **open the window** on your host, you need these runtime libraries:
 
 - `libxkbcommon`
-- bibliotecas Wayland (`libwayland-client`)
-- `libGL` (driver de OpenGL do sistema)
+- Wayland client libraries (`libwayland-client`)
+- `libGL` (the system OpenGL driver)
 
-Depois, no diretório do projeto, com Rust instalado:
+Then, from the project directory with Rust installed:
 
 ```sh
 cargo run -p ui --release --locked
 ```
 
-**Privilégios:** a interface não deve rodar como `root`. Leituras privilegiadas futuras (por exemplo, SMBIOS/DMI ou SMART de NVMe) vão para um helper curto e separado, com permissão limitada (polkit ou capabilities).
+**Privileges:** the app should not run as `root`. Future privileged reads (for example SMBIOS/DMI or NVMe SMART) will go through a small, separate helper with limited permissions (polkit or capabilities).
 
-## Licença
+## License
 
-GPL-3.0-only. Veja [LICENSE](LICENSE).
+GPL-3.0-only. See [LICENSE](LICENSE).
