@@ -34,3 +34,32 @@ pub fn from_json(json: &str) -> Result<Report, ReportError> {
     }
     Ok(serde_json::from_str(json)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_roundtrip() {
+        let report = Report::new("0.1.0");
+        let back = from_json(&to_json(&report).unwrap()).unwrap();
+        assert_eq!(back, report);
+    }
+
+    #[test]
+    fn rejects_newer_schema() {
+        let json = format!(
+            r#"{{"schema_version":{},"generated_at":0,"tool_version":"x"}}"#,
+            SCHEMA_VERSION + 1
+        );
+        assert!(matches!(
+            from_json(&json),
+            Err(ReportError::UnsupportedSchema { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_json() {
+        assert!(matches!(from_json("{"), Err(ReportError::Json(_))));
+    }
+}

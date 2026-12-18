@@ -367,3 +367,28 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
 
     b.entries
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_bytes() {
+        assert_eq!(bytes(&512), "512 B");
+        assert_eq!(bytes(&(16 * 1024 * 1024 * 1024)), "16.0 GiB");
+    }
+
+    #[test]
+    fn mock_entries_are_flagged_and_missing_fields_shown() {
+        let entries = inventory_entries(&crate::mock::inventory());
+        assert!(
+            entries
+                .iter()
+                .filter_map(|e| e.source.as_deref())
+                .all(|s| s.contains("mock"))
+        );
+        let bios_date = entries.iter().find(|e| e.key == "BIOS · Data").unwrap();
+        assert_eq!(bios_date.value, UNAVAILABLE);
+        assert!(bios_date.source.is_none());
+    }
+}

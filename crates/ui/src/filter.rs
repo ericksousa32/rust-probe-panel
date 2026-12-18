@@ -121,3 +121,92 @@ pub fn visible_entries<'a>(
         .filter(|e| e.section == section && (show_all || query.matches_entry(e)))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nav::TREE;
+    use crate::{mock, sheet};
+
+    fn entries() -> Vec<Entry> {
+        sheet::inventory_entries(&mock::inventory())
+    }
+
+    fn visible_sections(query: &str) -> Vec<Section> {
+        filter_tree(TREE, &Query::new(query), &entries())
+            .into_iter()
+            .flat_map(|g| g.sections)
+            .collect()
+    }
+
+    #[test]
+    fn normalize_folds_case_and_accents() {
+        assert_eq!(normalize("Memória Placa-Mãe ÇÃO"), "memoria placa-mae cao");
+    }
+
+    #[test]
+    fn empty_query_shows_whole_tree() {
+        let all: Vec<Section> = TREE
+            .iter()
+            .flat_map(|g| g.sections.iter().copied())
+            .collect();
+        assert_eq!(visible_sections(""), all);
+        assert_eq!(visible_sections("   "), all);
+        assert_eq!(all.len(), 11);
+    }
+
+    #[test]
+    fn matches_label_without_accent() {
+        assert_eq!(visible_sections("memoria"), vec![Section::Memory]);
+    }
+
+    #[test]
+    fn matches_keyword() {
+        assert_eq!(visible_sections("kernel"), vec![Section::Os]);
+        assert!(visible_sections("temperatura").contains(&Section::Sensors));
+    }
+
+    #[test]
+    fn matches_item_value_inside_section() {
+        // "DDR5" só existe como valor de item da seção Memória.
+        assert_eq!(visible_sections("ddr5"), vec![Section::Memory]);
+        assert_eq!(visible_sections("pcie 4.0"), vec![Section::Storage]);
+    }
+
+    #[test]
+    fn group_title_shows_all_children() {
+        assert_eq!(
+            visible_sections("testes"),
+            vec![Section::Benchmarks, Section::Stress]
+        );
+    }
+
+    #[test]
+    fn no_match_hides_everything() {
+        assert!(visible_sections("xyz-inexistente").is_empty());
+    }
+
+    #[test]
+    fn visible_entries_filters_items_unless_section_name_matches() {
+        let entries = entries();
+        let q = Query::new("ddr5");
+        let rows = visible_entries(&q, Section::Memory, &entries);
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|e| e.value.contains("DDR5")));
+
+        let all_memory = entries
+            .iter()
+            .filter(|e| e.section == Section::Memory)
+            .count();
+        let by_name = visible_entries(&Query::new("memória"), Section::Memory, &entries);
+        assert_eq!(by_name.len(), all_memory);
+    }
+
+    #[test]
+    fn multiple_terms_must_all_match() {
+        let entries = entries();
+        let rows = visible_entries(&Query::new("bios versao"), Section::Board, &entries);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].key, "BIOS · Versão");
+    }
+}

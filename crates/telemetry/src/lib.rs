@@ -119,3 +119,61 @@ pub fn spawn_collector<C: Collector>(
         thread: Some(thread),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::{DataSource, MetricId, SensorOrigin, Unit, UnixMillis};
+    use std::time::Instant;
+
+    struct Fake {
+        n: u32,
+    }
+
+    impl Collector for Fake {
+        fn name(&self) -> &str {
+            "fake"
+        }
+
+        fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError> {
+            self.n += 1;
+            if self.n % 2 == 0 {
+                return Err(TelemetryError::Unavailable("par".into()));
+            }
+            Ok(vec![Sample {
+                metric: MetricId::new("fake"),
+                value: f64::from(self.n),
+                unit: Unit::Percent,
+                timestamp: UnixMillis::now(),
+                origin: SensorOrigin {
+                    source: DataSource::mock(),
+                    chip: None,
+                    label: None,
+                },
+            }])
+        }
+    }
+
+    #[test]
+    fn worker_delivers_samples_and_errors_then_stops() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let handle = spawn_collector(Fake { n: 0 }, Duration::from_millis(1), tx).unwrap();
+        let first = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(first, TelemetryEvent::Samples(ref s) if s.len() == 1));
+        let second = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(second, TelemetryEvent::Error { .. }));
+
+        let start = Instant::now();
+        handle.stop();
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn worker_exits_when_receiver_dropped() {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        drop(rx);
+        let handle = spawn_collector(Fake { n: 0 }, Duration::from_secs(60), tx).unwrap();
+        // Sem receptor, a thread termina sozinha; stop() não deve travar.
+        handle.stop();
+    }
+}

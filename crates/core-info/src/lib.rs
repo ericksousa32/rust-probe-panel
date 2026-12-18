@@ -72,3 +72,48 @@ pub fn collect_all(providers: &[Box<dyn InventoryProvider>]) -> (Inventory, Vec<
     }
     (inventory, failures)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::inventory::OsInfo;
+
+    struct Works;
+    struct Fails;
+
+    impl InventoryProvider for Works {
+        fn name(&self) -> &str {
+            "ok"
+        }
+        fn sections(&self) -> &[InventorySection] {
+            &[InventorySection::Os]
+        }
+        fn collect(&self, inventory: &mut Inventory) -> Result<(), InventoryError> {
+            inventory.os = Some(OsInfo::default());
+            Ok(())
+        }
+    }
+
+    impl InventoryProvider for Fails {
+        fn name(&self) -> &str {
+            "fails"
+        }
+        fn sections(&self) -> &[InventorySection] {
+            &[InventorySection::Board]
+        }
+        fn collect(&self, _: &mut Inventory) -> Result<(), InventoryError> {
+            Err(InventoryError::PermissionDenied {
+                path: "/sys/firmware/dmi/tables".into(),
+            })
+        }
+    }
+
+    #[test]
+    fn failing_provider_does_not_abort_collection() {
+        let providers: Vec<Box<dyn InventoryProvider>> = vec![Box::new(Fails), Box::new(Works)];
+        let (inventory, failures) = collect_all(&providers);
+        assert!(inventory.os.is_some());
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].provider, "fails");
+    }
+}
