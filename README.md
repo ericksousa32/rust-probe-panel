@@ -48,7 +48,7 @@ podman run --rm -v "$PWD":/src:ro,Z -w /src \
          cargo test --workspace --locked'
 ```
 
-- The minimum supported Rust version (MSRV) is declared as **1.85** in `rust-version` in `Cargo.toml`.
+- The minimum supported Rust version (MSRV) is declared as **1.96** in `rust-version` in `Cargo.toml`.
 - The build does not need system development libraries.
 
 ## Run the app
