@@ -1,5 +1,6 @@
 [package]
 name = "model"
+description = "Tipos de dados compartilhados (inventário, amostras, resultados de teste, relatório)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +9,10 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true
