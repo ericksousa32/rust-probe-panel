@@ -74,13 +74,16 @@ fn khz_to_mhz(text: &str) -> Option<f64> {
 }
 
 impl CpuProvider {
-    fn logical_cpus(&self, cpuinfo: &BTreeMap<u32, BTreeMap<&str, &str>>) -> Vec<Logical> {
+    fn logical_cpus(
+        &self,
+        cpuinfo: &BTreeMap<u32, BTreeMap<&str, &str>>,
+        failure: &mut Option<InventoryError>,
+    ) -> Vec<Logical> {
         let number = |path: String| self.root.text(&path)?.parse::<i64>().ok();
         // Offline processors have no topology directory and are skipped.
         let from_sysfs: Vec<Logical> = self
             .root
-            .list(CPUS)
-            .unwrap_or_default()
+            .list_or_note(CPUS, failure)
             .iter()
             .filter_map(|name| {
                 let id: u32 = name.strip_prefix("cpu")?.parse().ok()?;
@@ -113,12 +116,12 @@ impl CpuProvider {
             .collect()
     }
 
-    fn caches(&self, cpus: &[&Logical]) -> Vec<CpuCache> {
+    fn caches(&self, cpus: &[&Logical], failure: &mut Option<InventoryError>) -> Vec<CpuCache> {
         // A cache shared by several processors shows up under each of them.
         let mut unique = BTreeMap::new();
         for cpu in cpus {
             let dir = format!("{CPUS}/cpu{}/cache", cpu.id);
-            for index in self.root.list(&dir).unwrap_or_default() {
+            for index in self.root.list_or_note(&dir, failure) {
                 if !index.starts_with("index") {
                     continue;
                 }
@@ -229,7 +232,8 @@ impl InventoryProvider for CpuProvider {
     fn collect(&self, inventory: &mut Inventory) -> Result<(), InventoryError> {
         let cpuinfo_text = self.root.read(CPUINFO);
         let cpuinfo = parse_cpuinfo(cpuinfo_text.as_deref().unwrap_or(""));
-        let logical = self.logical_cpus(&cpuinfo);
+        let mut failure = None;
+        let logical = self.logical_cpus(&cpuinfo, &mut failure);
 
         let mut packages: BTreeMap<u32, Vec<&Logical>> = BTreeMap::new();
         for cpu in &logical {
@@ -269,7 +273,7 @@ impl InventoryProvider for CpuProvider {
                 efficiency_cores: self.hybrid_cores(cpus, "cpu_atom"),
                 base_mhz,
                 max_mhz: self.highest(cpus, "cpufreq/cpuinfo_max_freq", khz_to_mhz),
-                caches: self.caches(cpus),
+                caches: self.caches(cpus, &mut failure),
                 flags: match flags {
                     Field::Present(s) => field(
                         s.value.split_whitespace().map(str::to_owned).collect(),
@@ -286,7 +290,7 @@ impl InventoryProvider for CpuProvider {
         match cpuinfo_text {
             Err(e) => Err(io_error(CPUINFO, e)),
             Ok(_) if cpuinfo.is_empty() => Err(parse_error(CPUINFO, "no processor entries")),
-            Ok(_) => Ok(()),
+            Ok(_) => failure.map_or(Ok(()), Err),
         }
     }
 }

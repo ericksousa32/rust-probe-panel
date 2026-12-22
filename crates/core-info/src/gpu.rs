@@ -40,11 +40,11 @@ fn slot_device(root: &SysRoot, dir: &str) -> String {
     path
 }
 
-/// Device directories of every graphics adapter.
-pub(crate) fn adapters(root: &SysRoot) -> Vec<String> {
+/// Device directories of every graphics adapter. A listing that fails goes to
+/// `failure`, and the adapters found elsewhere are still returned.
+pub(crate) fn adapters(root: &SysRoot, failure: &mut Option<InventoryError>) -> Vec<String> {
     let mut dirs: Vec<String> = root
-        .list(PCI)
-        .unwrap_or_default()
+        .list_or_note(PCI, failure)
         .iter()
         .map(|address| format!("{PCI}/{address}"))
         // PCI base class 0x03: display controller.
@@ -54,7 +54,7 @@ pub(crate) fn adapters(root: &SysRoot) -> Vec<String> {
         })
         .collect();
     // SoC GPUs sit on the platform bus instead.
-    for card in root.list(DRM).unwrap_or_default() {
+    for card in root.list_or_note(DRM, failure) {
         let is_card = card
             .strip_prefix("card")
             .is_some_and(|n| n.parse::<u32>().is_ok());
@@ -85,7 +85,8 @@ impl InventoryProvider for GpuProvider {
 
     fn collect(&self, inventory: &mut Inventory) -> Result<(), InventoryError> {
         let db = PciIds::load(&self.root);
-        for dir in adapters(&self.root) {
+        let mut failure = None;
+        for dir in adapters(&self.root, &mut failure) {
             let address = dir.rsplit('/').next().filter(|n| pci::is_address(n));
             // amdgpu publishes a marketing name; otherwise use pci.ids.
             let mut model = self.root.string(&format!("{dir}/product_name"));
@@ -108,6 +109,6 @@ impl InventoryProvider for GpuProvider {
                 link: pci::link(&self.root, &slot_device(&self.root, &dir)),
             });
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 }

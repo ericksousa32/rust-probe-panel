@@ -442,3 +442,39 @@ fn firmware_framebuffer_is_not_a_gpu_but_soc_gpus_are() {
     let os = inventory.os.expect("os section");
     assert_eq!(value(&os.graphics_driver), "vc4-drm");
 }
+
+fn failed(failures: &[crate::ProviderFailure]) -> Vec<&str> {
+    failures.iter().map(|f| f.provider.as_str()).collect()
+}
+
+#[test]
+fn unreadable_listings_are_partial_failures() {
+    for (path, provider) in [
+        ("sys/bus/pci/devices", "gpu"),
+        ("sys/class/drm", "gpu"),
+        ("sys/devices/system/cpu", "cpu"),
+        ("sys/devices/system/cpu/cpu0/cache", "cpu"),
+        ("usr/lib64", "os"),
+        ("etc/os-release", "os"),
+    ] {
+        let f = amd_desktop();
+        if path == "etc/os-release" {
+            f.write(path, "NAME=Example\n");
+        }
+        let (inventory, failures) = collect_from(&denied_root(&f, &[path]), Session::default());
+        assert_eq!(failed(&failures), [provider], "{path}");
+        assert!(failures[0].error.to_string().contains(path), "{path}");
+        assert_eq!(inventory.cpus.len(), 1, "{path}");
+        assert_eq!(inventory.storage.len(), 1, "{path}");
+    }
+}
+
+#[test]
+fn a_failed_pci_listing_keeps_the_platform_gpus() {
+    let f = Fixture::new();
+    f.write("sys/bus/pci/devices", "not a directory")
+        .link("sys/class/drm/card0/device", "sys/devices/platform/gpu.0");
+    let (inventory, failures) = f.collect();
+    assert_eq!(inventory.gpus.len(), 1);
+    assert!(failed(&failures).contains(&"gpu"));
+}

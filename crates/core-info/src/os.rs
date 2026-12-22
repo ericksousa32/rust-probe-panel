@@ -6,6 +6,7 @@ use crate::{InventoryError, InventoryProvider, InventorySection, io_error};
 use model::inventory::{DisplayServer, OsInfo};
 use model::{DataSource, Field, Inventory, SourceKind, field};
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 
 const OSRELEASE: &str = "proc/sys/kernel/osrelease";
 const LIBRARY_DIRS: [&str; 4] = [
@@ -100,9 +101,9 @@ impl OsProvider {
         Self { root, session }
     }
 
-    fn mesa(&self) -> Field<String> {
+    fn mesa(&self, failure: &mut Option<InventoryError>) -> Field<String> {
         for dir in LIBRARY_DIRS {
-            for name in self.root.list(dir).unwrap_or_default() {
+            for name in self.root.list_or_note(dir, failure) {
                 if let Some(version) = mesa_version(&name) {
                     return field(version, source(&format!("{dir}/{name}")));
                 }
@@ -112,7 +113,8 @@ impl OsProvider {
     }
 
     fn graphics_driver(&self) -> Field<String> {
-        let drivers: BTreeSet<String> = gpu::adapters(&self.root)
+        // Listing failures are reported by the GPU provider.
+        let drivers: BTreeSet<String> = gpu::adapters(&self.root, &mut None)
             .iter()
             .filter_map(|dir| self.root.link_name(&format!("{dir}/driver")))
             .collect();
@@ -148,7 +150,13 @@ impl InventoryProvider for OsProvider {
         } else {
             "usr/lib/os-release"
         };
-        let release = self.root.text(release_path).unwrap_or_default();
+        let mut failure = None;
+        let release = self.root.read(release_path).unwrap_or_else(|e| {
+            if e.kind() != ErrorKind::NotFound {
+                failure = Some(io_error(release_path, e));
+            }
+            String::new()
+        });
         let release_field = |keys: &[&str]| {
             keys.iter()
                 .find_map(|key| os_release_value(&release, key))
@@ -162,7 +170,7 @@ impl InventoryProvider for OsProvider {
             init_system: self.root.string("proc/1/comm"),
             display_server: self.session.display_server(),
             graphics_driver: self.graphics_driver(),
-            mesa_version: self.mesa(),
+            mesa_version: self.mesa(&mut failure),
             desktop: self.session.desktop.clone().map_or(Field::Absent, |d| {
                 field(d, environment("XDG_CURRENT_DESKTOP"))
             }),
@@ -170,7 +178,7 @@ impl InventoryProvider for OsProvider {
 
         match self.root.read(OSRELEASE) {
             Err(e) => Err(io_error(OSRELEASE, e)),
-            Ok(_) => Ok(()),
+            Ok(_) => failure.map_or(Ok(()), Err),
         }
     }
 }

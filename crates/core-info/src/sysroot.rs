@@ -1,6 +1,7 @@
 //! Read-only access to the system tree under an injectable root, so tests can
 //! point the providers at fixtures.
 
+use crate::{InventoryError, io_error};
 use model::{DataSource, Field, SourceKind, field};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -92,12 +93,30 @@ impl SysRoot {
 
     /// Entry names of a directory, in natural order (`cpu2` before `cpu10`).
     pub(crate) fn list(&self, path: &str) -> io::Result<Vec<String>> {
-        let mut names: Vec<String> = fs::read_dir(self.locate(path)?)?
-            .filter_map(Result::ok)
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
+        let mut names = Vec::new();
+        for entry in fs::read_dir(self.locate(path)?)? {
+            if let Ok(name) = entry?.file_name().into_string() {
+                names.push(name);
+            }
+        }
         names.sort_by_cached_key(|name| natural_key(name));
         Ok(names)
+    }
+
+    /// [`SysRoot::list`] for directories a system may not have: a missing one
+    /// is empty, any other error is also empty but kept in `failure`, unless an
+    /// earlier one is already there.
+    pub(crate) fn list_or_note(
+        &self,
+        path: &str,
+        failure: &mut Option<InventoryError>,
+    ) -> Vec<String> {
+        self.list(path).unwrap_or_else(|e| {
+            if e.kind() != io::ErrorKind::NotFound {
+                failure.get_or_insert_with(|| io_error(path, e));
+            }
+            Vec::new()
+        })
     }
 
     pub(crate) fn exists(&self, path: &str) -> bool {
