@@ -51,6 +51,14 @@ pub struct HelperReport {
     pub memory_modules: Reading<Vec<ModuleReading>>,
 }
 
+/// How much of what was restricted a report resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    Complete,
+    Partial,
+    Nothing,
+}
+
 /// Why a report was rejected. Never carries the offending value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejected {
@@ -108,7 +116,17 @@ impl HelperReport {
 
     /// Fills the restricted fields of `inventory`; present and absent ones are
     /// left alone. Call [`HelperReport::validate`] first.
-    pub fn apply(&self, inventory: &mut Inventory) {
+    pub fn apply(&self, inventory: &mut Inventory) -> Applied {
+        let before = restricted_count(inventory);
+        self.fill_restricted(inventory);
+        match restricted_count(inventory) {
+            0 => Applied::Complete,
+            after if after < before => Applied::Partial,
+            _ => Applied::Nothing,
+        }
+    }
+
+    fn fill_restricted(&self, inventory: &mut Inventory) {
         if let Some(board) = &mut inventory.board {
             fill(&mut board.system_serial, &self.system_serial);
             fill(&mut board.board_serial, &self.board_serial);
@@ -139,16 +157,22 @@ impl HelperReport {
 
 /// `true` while something the helper can read is still restricted.
 pub fn has_restricted(inventory: &Inventory) -> bool {
-    let serials = inventory.board.as_ref().is_some_and(|b| {
+    restricted_count(inventory) > 0
+}
+
+/// Restricted items the helper is able to read.
+fn restricted_count(inventory: &Inventory) -> usize {
+    let serials = inventory.board.as_ref().map_or(0, |b| {
         [&b.system_serial, &b.board_serial, &b.chassis_serial]
             .iter()
-            .any(|f| f.is_restricted())
+            .filter(|f| f.is_restricted())
+            .count()
     });
     let modules = inventory
         .memory
         .as_ref()
         .is_some_and(|m| m.modules_restriction.is_some());
-    serials || modules
+    serials + usize::from(modules)
 }
 
 fn fill(target: &mut Field<String>, reading: &Reading<String>) {

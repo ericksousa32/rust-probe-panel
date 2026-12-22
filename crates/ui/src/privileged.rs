@@ -2,7 +2,7 @@
 //! runs as root: it starts the installed helper through `pkexec` and treats
 //! what comes back as untrusted.
 
-use model::privileged::{HelperReport, MAX_OUTPUT_BYTES};
+use model::privileged::{Applied, HelperReport, MAX_OUTPUT_BYTES};
 use std::fs;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
@@ -225,7 +225,12 @@ enum State {
     Idle,
     Waiting(Receiver<Reply>),
     Failed(Failure),
+    /// Authorized, but the helper could not read some or all of it.
+    Unread(&'static str),
 }
+
+const NOTHING_READ: &str = "Permission was granted, but the information could not be read.";
+const PARTLY_READ: &str = "Permission was granted, but only part of the information could be read.";
 
 /// The request shown in the banner.
 pub struct Request {
@@ -254,11 +259,22 @@ impl Request {
         matches!(self.state, State::Waiting(_))
     }
 
-    pub fn failure(&self) -> Option<Failure> {
+    /// What went wrong with the last request, for the banner.
+    pub fn problem(&self) -> Option<&'static str> {
         match self.state {
-            State::Failed(failure) => Some(failure),
+            State::Failed(failure) => Some(failure.message()),
+            State::Unread(message) => Some(message),
             _ => None,
         }
+    }
+
+    /// Records how much of the last report could be used.
+    pub fn applied(&mut self, applied: Applied) {
+        self.state = match applied {
+            Applied::Complete => State::Idle,
+            Applied::Partial => State::Unread(PARTLY_READ),
+            Applied::Nothing => State::Unread(NOTHING_READ),
+        };
     }
 
     /// Asks on a detached thread, so neither the window nor closing it waits
@@ -432,7 +448,7 @@ pub(crate) mod tests {
         answer.send(success()).unwrap();
         assert!(settle(&mut request).is_some());
         assert_eq!(fake.runs.load(Ordering::SeqCst), 1);
-        assert!(!request.is_waiting() && request.failure().is_none());
+        assert!(!request.is_waiting() && request.problem().is_none());
     }
 
     #[test]
@@ -447,7 +463,7 @@ pub(crate) mod tests {
             answer.send(result).unwrap();
             request.start(|| {});
             assert!(settle(&mut request).is_none());
-            assert_eq!(request.failure(), expected);
+            assert_eq!(request.problem(), expected.map(Failure::message));
         }
         assert_eq!(fake.runs.load(Ordering::SeqCst), 3);
     }

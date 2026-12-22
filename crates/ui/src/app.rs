@@ -78,7 +78,8 @@ impl ProbeApp {
 
     fn poll_request(&mut self) {
         if let Some(report) = self.request.poll() {
-            report.apply(&mut self.inventory);
+            let applied = report.apply(&mut self.inventory);
+            self.request.applied(applied);
             self.entries = sheet::inventory_entries(&self.inventory);
         }
     }
@@ -118,8 +119,8 @@ impl ProbeApp {
                     }
                     let text = if waiting {
                         "Waiting for authorization…"
-                    } else if let Some(failure) = self.request.failure() {
-                        failure.message()
+                    } else if let Some(problem) = self.request.problem() {
+                        problem
                     } else {
                         why_not.unwrap_or(
                             "Administrator rights are needed to read some information \
@@ -438,6 +439,40 @@ mod tests {
                 .iter()
                 .any(|e| e.key == "System serial" && e.value == "FIXTURE")
         );
+    }
+
+    #[test]
+    fn a_failed_read_after_authorization_is_explained() {
+        use model::privileged::{HelperReport, PROTOCOL_VERSION, Reading};
+        let mut app = ProbeApp::new(egui::Context::default(), true);
+        app.state = State::Ready;
+        app.inventory = mock::inventory();
+        let (fake, answer) = fake(Availability::Ready);
+        app.request = Request::new(fake);
+        let mut report = HelperReport {
+            protocol_version: PROTOCOL_VERSION,
+            system_serial: Reading::Failed,
+            board_serial: Reading::Failed,
+            chassis_serial: Reading::Failed,
+            memory_modules: Reading::Failed,
+        };
+        let ask = |app: &mut ProbeApp, report: &HelperReport| {
+            answer
+                .send(exit(0, serde_json::to_vec(report).unwrap()))
+                .unwrap();
+            app.request.start(|| {});
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while app.request.is_waiting() {
+                assert!(std::time::Instant::now() < deadline);
+                app.poll_request();
+            }
+            app.request.problem().unwrap_or_default()
+        };
+        assert!(ask(&mut app, &report).ends_with("the information could not be read."));
+        report.system_serial = Reading::Value("FIXTURE".into());
+        assert!(ask(&mut app, &report).contains("only part"));
+        assert!(app.entries.iter().any(|e| e.value == "FIXTURE"));
+        assert!(app.shows_permission_banner());
     }
 
     #[test]

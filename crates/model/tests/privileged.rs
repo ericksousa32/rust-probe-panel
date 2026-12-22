@@ -2,7 +2,8 @@
 
 use model::inventory::{BoardInfo, Inventory, MemoryInfo};
 use model::privileged::{
-    HelperReport, MAX_MODULES, ModuleReading, PROTOCOL_VERSION, Reading, Rejected, has_restricted,
+    Applied, HelperReport, MAX_MODULES, ModuleReading, PROTOCOL_VERSION, Reading, Rejected,
+    has_restricted,
 };
 use model::{DataSource, Field, SourceKind, field};
 
@@ -128,4 +129,18 @@ fn apply_never_overwrites_present_or_absent_fields() {
     all.apply(&mut inventory);
     assert_eq!(inventory, before);
     assert!(!has_restricted(&inventory));
+}
+
+#[test]
+fn apply_reports_how_much_was_resolved() {
+    let mut inventory = restricted_inventory();
+    let mut all_failed = report();
+    all_failed.system_serial = Reading::Failed;
+    all_failed.board_serial = Reading::Failed;
+    all_failed.memory_modules = Reading::Failed;
+    assert_eq!(all_failed.apply(&mut inventory), Applied::Nothing);
+    assert_eq!(report().apply(&mut inventory), Applied::Partial);
+    let mut rest = report();
+    rest.chassis_serial = Reading::Missing;
+    assert_eq!(rest.apply(&mut inventory), Applied::Complete);
 }
