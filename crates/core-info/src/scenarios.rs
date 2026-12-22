@@ -515,3 +515,18 @@ fn a_denied_path_is_not_reported_as_missing() {
     assert!(root.exists("sys/class/dmi/id"));
     assert!(!root.exists("sys/class/dmi/other"));
 }
+
+#[test]
+fn every_firmware_framebuffer_driver_is_ignored() {
+    let f = Fixture::new();
+    let drivers = ["efi-framebuffer", "vesa-framebuffer", "of-display"];
+    for (i, driver) in drivers.iter().enumerate() {
+        let dir = format!("sys/devices/platform/{driver}.0");
+        f.link(
+            &format!("{dir}/driver"),
+            &format!("sys/bus/platform/drivers/{driver}"),
+        )
+        .link(&format!("sys/class/drm/card{i}/device"), &dir);
+    }
+    assert!(f.collect().0.gpus.is_empty());
+}
