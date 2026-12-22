@@ -73,6 +73,8 @@ fn validation_rejects_versions_text_counts_and_ranges() {
         "a\u{1b}[0m",
         "a\u{202e}b",
         "\u{2066}a",
+        "a\u{200b}b",
+        "\u{feff}a",
         &long,
     ];
     for text in bad {

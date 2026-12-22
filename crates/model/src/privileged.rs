@@ -69,11 +69,17 @@ pub enum Rejected {
     Range,
 }
 
-/// Invisible characters that reorder the text around them.
+/// Invisible characters: zero width ones and those that reorder the text
+/// around them.
 pub fn is_invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        '\u{061c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
     )
 }
 

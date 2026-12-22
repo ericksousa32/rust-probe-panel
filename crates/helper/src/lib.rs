@@ -86,6 +86,13 @@ mod tests {
     use super::clean;
 
     #[test]
+    fn firmware_text_loses_zero_width_characters() {
+        let text = "\u{feff}EX\u{200b}-\u{200d}12\u{2060}34";
+        assert_eq!(clean(text.as_bytes()).as_deref(), Some("EX-1234"));
+        assert_eq!(clean("\u{200b}\u{feff}".as_bytes()), None);
+    }
+
+    #[test]
     fn firmware_text_loses_control_and_bidi_characters() {
         let text = "\u{202e}EX\u{200f}-\u{2067}12\u{061c}34\u{2069}\n";
         assert_eq!(clean(text.as_bytes()).as_deref(), Some("EX-1234"));
