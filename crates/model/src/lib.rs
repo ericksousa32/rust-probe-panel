@@ -8,6 +8,7 @@
 
 pub mod cancel;
 pub mod inventory;
+pub mod privileged;
 pub mod report;
 pub mod sample;
 pub mod source;

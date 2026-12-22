@@ -14,7 +14,7 @@ mod pci;
 mod storage;
 mod sysroot;
 
-pub use board::BoardProvider;
+pub use board::{BoardProvider, dmi_text};
 pub use cpu::CpuProvider;
 pub use gpu::GpuProvider;
 pub use memory::MemoryProvider;
@@ -35,7 +35,7 @@ pub enum InventoryError {
         #[source]
         source: std::io::Error,
     },
-    #[error("permission denied reading {path} (requires the privileged helper)")]
+    #[error("permission denied reading {path}")]
     PermissionDenied { path: PathBuf },
     #[error("unexpected format in {path}: {detail}")]
     Parse { path: PathBuf, detail: String },

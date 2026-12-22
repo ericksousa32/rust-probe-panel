@@ -4,8 +4,17 @@ use crate::filter::{self, Query};
 use crate::loader::{CollectorFailed, Loader, Snapshot};
 use crate::mock;
 use crate::nav::{Section, TREE};
+use crate::privileged::{Availability, Request, SampleExecutor, SystemExecutor};
 use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
+use model::privileged::has_restricted;
+use std::sync::Arc;
+
+// Button labels use only glyphs of the fonts built into egui.
+const CLOSE: &str = "×";
+const HIDE_MENU: &str = "Hide menu";
+const SHOW_MENU: &str = "Show menu";
+const CHECK_AGAIN: &str = "Check again";
 
 enum State {
     Loading(Loader),
@@ -24,6 +33,8 @@ pub struct ProbeApp {
     problems: Vec<String>,
     /// `true` while the displayed data comes from `mock`.
     is_mock: bool,
+    /// Permission to read what is restricted.
+    request: Request,
 }
 
 impl ProbeApp {
@@ -47,6 +58,11 @@ impl ProbeApp {
             entries: Vec::new(),
             problems: Vec::new(),
             is_mock: demo,
+            request: Request::new(if demo {
+                Arc::new(SampleExecutor)
+            } else {
+                Arc::new(SystemExecutor)
+            }),
         }
     }
 
@@ -66,12 +82,87 @@ impl ProbeApp {
         }
     }
 
+    fn poll_request(&mut self) {
+        if let Some(report) = self.request.poll() {
+            let applied = report.apply(&mut self.inventory);
+            self.request.applied(applied);
+            self.entries = sheet::inventory_entries(&self.inventory);
+        }
+    }
+
+    fn shows_permission_banner(&self) -> bool {
+        matches!(self.state, State::Ready)
+            && !self.request.dismissed
+            && has_restricted(&self.inventory)
+    }
+
+    fn permission_banner(&mut self, ui: &mut egui::Ui) {
+        const ORANGE: Color32 = Color32::from_rgb(230, 126, 34);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button(CLOSE)
+                    .on_hover_text("Hide until the app restarts")
+                    .clicked()
+                {
+                    self.request.dismissed = true;
+                }
+                let why_not = self.request.availability().explanation();
+                let waiting = self.request.is_waiting();
+                let checking = self.request.is_checking();
+                let unavailable = why_not
+                    .is_some_and(|_| self.request.availability() != Availability::SampleData);
+                if unavailable
+                    && ui
+                        .add_enabled(!checking, egui::Button::new(CHECK_AGAIN))
+                        .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.request.recheck(move || ctx.request_repaint());
+                }
+                let button = ui.add_enabled(
+                    why_not.is_none() && !waiting && !checking,
+                    egui::Button::new("Read with administrator rights"),
+                );
+                if button.clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.request.start(move || ctx.request_repaint());
+                }
+                // The text takes what the buttons leave, and wraps.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if waiting || checking {
+                        ui.spinner();
+                    }
+                    let text = if waiting {
+                        "Waiting for authorization…"
+                    } else if checking {
+                        "Checking the helper…"
+                    } else if let Some(problem) = self.request.problem() {
+                        problem
+                    } else {
+                        why_not.unwrap_or(
+                            "Administrator rights are needed to read some information \
+                             (serial numbers and memory modules).",
+                        )
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).color(ORANGE)).wrap());
+                });
+            });
+        });
+        ui.add_space(4.0);
+    }
+
     fn alert_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let icon = if self.sidebar_open { "◀" } else { "☰" };
+            let label = if self.sidebar_open {
+                HIDE_MENU
+            } else {
+                SHOW_MENU
+            };
             if ui
-                .button(icon)
-                .on_hover_text("Show/hide navigation")
+                .button(label)
+                .on_hover_text("Show or hide navigation")
                 .clicked()
             {
                 self.sidebar_open = !self.sidebar_open;
@@ -275,7 +366,11 @@ fn planned(ui: &mut egui::Ui, what: &str, stage: u8) {
 impl eframe::App for ProbeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_collection();
+        self.poll_request();
         egui::Panel::top("alerts").show(ui, |ui| self.alert_bar(ui));
+        if self.shows_permission_banner() {
+            egui::Panel::top("permission").show(ui, |ui| self.permission_banner(ui));
+        }
         // Local copy: the panel may change the state (drag to close) while the
         // closure borrows `self`.
         let mut sidebar_open = self.sidebar_open;
@@ -291,6 +386,7 @@ impl eframe::App for ProbeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::privileged::tests::{exit, fake, success};
 
     /// Renders frames without a window until the collection is picked up.
     #[test]
@@ -320,5 +416,111 @@ mod tests {
         app.problems.push("storage: example".into());
         app.selected = Section::Summary;
         frame(&mut app);
+    }
+
+    #[test]
+    fn permission_fills_the_restricted_fields_and_removes_the_banner() {
+        let ctx = egui::Context::default();
+        let mut app = ProbeApp::new(ctx.clone(), true);
+        let (fake, answer) = fake(Availability::Ready);
+        app.request = Request::new(fake);
+        let frame = |app: &mut ProbeApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.poll_collection();
+                app.poll_request();
+                if app.shows_permission_banner() {
+                    app.permission_banner(ui);
+                }
+            });
+            output.textures_delta.clear();
+        };
+        let wait = |app: &mut ProbeApp, done: fn(&ProbeApp) -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !done(app) {
+                assert!(std::time::Instant::now() < deadline);
+                frame(app);
+            }
+        };
+        wait(&mut app, |app| matches!(app.state, State::Ready));
+        assert!(app.shows_permission_banner());
+
+        for result in [exit(126, ""), exit(127, "")] {
+            answer.send(result).unwrap();
+            app.request.start(|| {});
+            wait(&mut app, |app| !app.request.is_waiting());
+            assert!(app.shows_permission_banner());
+        }
+
+        app.request.start(|| {});
+        frame(&mut app);
+        answer.send(success()).unwrap();
+        wait(&mut app, |app| !app.request.is_waiting());
+        assert!(!app.shows_permission_banner());
+        assert!(
+            app.entries
+                .iter()
+                .any(|e| e.key == "System serial" && e.value == "FIXTURE")
+        );
+    }
+
+    #[test]
+    fn a_failed_read_after_authorization_is_explained() {
+        use model::privileged::{HelperReport, PROTOCOL_VERSION, Reading};
+        let mut app = ProbeApp::new(egui::Context::default(), true);
+        app.state = State::Ready;
+        app.inventory = mock::inventory();
+        let (fake, answer) = fake(Availability::Ready);
+        app.request = Request::new(fake);
+        let mut report = HelperReport {
+            protocol_version: PROTOCOL_VERSION,
+            system_serial: Reading::Failed,
+            board_serial: Reading::Failed,
+            chassis_serial: Reading::Failed,
+            memory_modules: Reading::Failed,
+        };
+        let ask = |app: &mut ProbeApp, report: &HelperReport| {
+            answer
+                .send(exit(0, serde_json::to_vec(report).unwrap()))
+                .unwrap();
+            app.request.start(|| {});
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while app.request.is_waiting() {
+                assert!(std::time::Instant::now() < deadline);
+                app.poll_request();
+            }
+            app.request.problem().unwrap_or_default()
+        };
+        assert!(ask(&mut app, &report).ends_with("the information could not be read."));
+        report.system_serial = Reading::Value("FIXTURE".into());
+        assert!(ask(&mut app, &report).contains("only part"));
+        assert!(app.entries.iter().any(|e| e.value == "FIXTURE"));
+        // The same partial answer again, then one with nothing at all.
+        assert!(ask(&mut app, &report).contains("only part"));
+        report.system_serial = Reading::Failed;
+        assert!(ask(&mut app, &report).contains("only part"));
+        assert!(app.shows_permission_banner());
+    }
+
+    #[test]
+    fn interface_glyphs_exist_in_the_bundled_fonts() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        // Button labels plus the punctuation used in texts.
+        let text = [CLOSE, HIDE_MENU, SHOW_MENU, CHECK_AGAIN, "…·—"].concat();
+        let font = egui::FontId::proportional(14.0);
+        for c in text.chars() {
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&font, c)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn the_banner_stays_closed_once_dismissed() {
+        let mut app = ProbeApp::new(egui::Context::default(), true);
+        app.state = State::Ready;
+        app.inventory = mock::inventory();
+        assert!(app.shows_permission_banner());
+        app.request.dismissed = true;
+        assert!(!app.shows_permission_banner());
     }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>rust-probe-panel</vendor>
+  <vendor_url>https://github.com/ericksousa32/rust-probe-panel</vendor_url>
+
+  <action id="io.github.ericksousa32.rust-probe-panel.read-hardware-ids">
+    <description>Read hardware serial numbers and memory modules</description>
+    <message>Authentication is required to read this computer's serial numbers (system, board and chassis) and memory module details</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/rust-probe-panel/rust-probe-helper</annotate>
+  </action>
+</policyconfig>

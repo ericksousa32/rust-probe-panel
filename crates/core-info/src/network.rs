@@ -53,8 +53,16 @@ impl InventoryProvider for NetworkProvider {
             if !self.root.exists(&device) {
                 continue;
             }
-            let wireless = self.root.exists(&format!("{dir}/wireless"))
-                || self.root.exists(&format!("{dir}/phy80211"));
+            // Only a confirmed directory makes an interface wireless, and only
+            // two confirmed absences make it wired.
+            let probes = ["wireless", "phy80211"].map(|n| self.root.probe(&format!("{dir}/{n}")));
+            let wireless = if probes.iter().any(|p| matches!(p, Ok(true))) {
+                field(true, source(&dir))
+            } else if probes.iter().all(|p| p.is_ok()) {
+                field(false, source(&dir))
+            } else {
+                Field::Absent
+            };
             inventory.network.push(NetworkInterface {
                 mac: self.root.field(&format!("{dir}/address"), |t| {
                     t.chars()
@@ -71,7 +79,7 @@ impl InventoryProvider for NetworkProvider {
                 link_speed_mbps: self.root.field(&format!("{dir}/speed"), |t| {
                     t.parse::<u32>().ok().filter(|&s| s > 0 && s != u32::MAX)
                 }),
-                is_wireless: field(wireless, source(&dir)),
+                is_wireless: wireless,
                 model: self.model(&device, &db),
                 name,
             });

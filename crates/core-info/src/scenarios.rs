@@ -515,3 +515,49 @@ fn a_denied_path_is_not_reported_as_missing() {
     assert!(root.exists("sys/class/dmi/id"));
     assert!(!root.exists("sys/class/dmi/other"));
 }
+
+#[test]
+fn every_firmware_framebuffer_driver_is_ignored() {
+    let f = Fixture::new();
+    let drivers = ["efi-framebuffer", "vesa-framebuffer", "of-display"];
+    for (i, driver) in drivers.iter().enumerate() {
+        let dir = format!("sys/devices/platform/{driver}.0");
+        f.link(
+            &format!("{dir}/driver"),
+            &format!("sys/bus/platform/drivers/{driver}"),
+        )
+        .link(&format!("sys/class/drm/card{i}/device"), &dir);
+    }
+    assert!(f.collect().0.gpus.is_empty());
+}
+
+#[test]
+fn a_denied_wireless_probe_does_not_mean_wireless() {
+    let f = Fixture::new();
+    f.dir("sys/class/net/eth0/device");
+    let root = denied_root(&f, &["sys/class/net/eth0/wireless"]);
+    let (inventory, _) = collect_from(&root, Session::default());
+    assert!(inventory.network[0].is_wireless.is_absent());
+}
+
+#[test]
+fn a_disk_that_cannot_be_inspected_is_a_partial_failure() {
+    let f = Fixture::new();
+    for name in ["sda", "sdb"] {
+        f.write(&format!("sys/class/block/{name}/size"), "8192")
+            .dir(&format!("sys/class/block/{name}/device"));
+    }
+    let root = denied_root(&f, &["sys/class/block/sda/partition"]);
+    let (inventory, failures) = collect_from(&root, Session::default());
+    let names: Vec<_> = inventory.storage.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["sdb"]);
+    assert!(failures.iter().any(|f| f.provider == "storage"));
+}
+
+#[test]
+fn permission_errors_do_not_promise_the_helper() {
+    let error = crate::InventoryError::PermissionDenied {
+        path: "/proc/meminfo".into(),
+    };
+    assert_eq!(error.to_string(), "permission denied reading /proc/meminfo");
+}

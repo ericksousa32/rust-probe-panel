@@ -9,7 +9,13 @@ use model::{Field, Inventory, field};
 const PCI: &str = "sys/bus/pci/devices";
 const DRM: &str = "sys/class/drm";
 /// Drivers that only reuse the screen set up by the firmware; not a GPU.
-const FIRMWARE_FRAMEBUFFERS: [&str; 2] = ["simple-framebuffer", "simpledrm"];
+const FIRMWARE_FRAMEBUFFERS: [&str; 5] = [
+    "simple-framebuffer",
+    "simpledrm",
+    "efi-framebuffer",
+    "vesa-framebuffer",
+    "of-display",
+];
 
 /// Reads PCI display-class devices and non-PCI DRM cards.
 pub struct GpuProvider {
