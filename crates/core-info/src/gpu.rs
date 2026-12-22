@@ -8,6 +8,8 @@ use model::{Field, Inventory, field};
 
 const PCI: &str = "sys/bus/pci/devices";
 const DRM: &str = "sys/class/drm";
+/// Drivers that only reuse the screen set up by the firmware; not a GPU.
+const FIRMWARE_FRAMEBUFFERS: [&str; 2] = ["simple-framebuffer", "simpledrm"];
 
 /// Reads PCI display-class devices and non-PCI DRM cards.
 pub struct GpuProvider {
@@ -57,7 +59,11 @@ pub(crate) fn adapters(root: &SysRoot) -> Vec<String> {
             .strip_prefix("card")
             .is_some_and(|n| n.parse::<u32>().is_ok());
         let dir = format!("{DRM}/{card}/device");
+        let framebuffer = root
+            .link_name(&format!("{dir}/driver"))
+            .is_some_and(|d| FIRMWARE_FRAMEBUFFERS.contains(&d.as_str()));
         if is_card
+            && !framebuffer
             && root
                 .resolve(&dir)
                 .is_some_and(|path| pci::ancestor(root, &path).is_none())

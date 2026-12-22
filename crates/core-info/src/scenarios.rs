@@ -421,3 +421,24 @@ fn emmc_hardware_areas_are_not_disks() {
     let names: Vec<_> = inventory.storage.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, ["mmcblk0"]);
 }
+
+#[test]
+fn firmware_framebuffer_is_not_a_gpu_but_soc_gpus_are() {
+    let f = Fixture::new();
+    for (card, device, driver) in [
+        ("card0", "simple-framebuffer.0", "simple-framebuffer"),
+        ("card1", "gpu.1", "vc4-drm"),
+    ] {
+        let dir = format!("sys/devices/platform/{device}");
+        f.link(
+            &format!("{dir}/driver"),
+            &format!("sys/bus/platform/drivers/{driver}"),
+        )
+        .link(&format!("sys/class/drm/{card}/device"), &dir);
+    }
+    let (inventory, _) = f.collect();
+    assert_eq!(inventory.gpus.len(), 1);
+    assert_eq!(value(&inventory.gpus[0].driver), "vc4-drm");
+    let os = inventory.os.expect("os section");
+    assert_eq!(value(&os.graphics_driver), "vc4-drm");
+}
