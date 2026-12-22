@@ -3,7 +3,7 @@
 use crate::filter::{self, Query};
 use crate::mock;
 use crate::nav::{Section, TREE};
-use crate::sheet::{self, Entry};
+use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
 
 pub struct ProbeApp {
@@ -125,38 +125,30 @@ impl ProbeApp {
     }
 
     fn overview(&self, ui: &mut egui::Ui) {
-        let first = |section: Section, key: &str| {
-            self.entries
-                .iter()
-                .find(|e| e.section == section && e.key.ends_with(key))
-                .map_or("unavailable", |e| e.value.as_str())
-        };
+        let value = |key| sheet::lookup(&self.entries, key);
         let cards: [(&str, String); 6] = [
             (
                 "CPU",
                 format!(
                     "{} · {} cores / {} threads",
-                    first(Section::Cpu, "Model"),
-                    first(Section::Cpu, "Physical cores"),
-                    first(Section::Cpu, "Logical threads")
+                    value(Key::CpuModel),
+                    value(Key::CpuCores),
+                    value(Key::CpuThreads)
                 ),
             ),
-            ("Memory", first(Section::Memory, "Total").to_owned()),
-            (
-                "Motherboard",
-                first(Section::Board, "Board model").to_owned(),
-            ),
+            ("Memory", value(Key::MemoryTotal)),
+            ("Motherboard", value(Key::BoardModel)),
             (
                 "Storage",
                 format!("{} device(s)", self.inventory.storage.len()),
             ),
-            ("GPU", first(Section::Gpu, "Model").to_owned()),
+            ("GPU", value(Key::GpuModel)),
             (
                 "System",
                 format!(
                     "{} · kernel {}",
-                    first(Section::Os, "Distribution"),
-                    first(Section::Os, "Kernel")
+                    value(Key::Distribution),
+                    value(Key::Kernel)
                 ),
             ),
         ];
