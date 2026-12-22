@@ -61,6 +61,7 @@ impl ProbeApp {
 
         let query = Query::new(&self.search);
         let groups = filter::filter_tree(TREE, &query, &self.entries);
+        let shown = filter::effective_section(&groups, self.selected);
         egui::ScrollArea::vertical().show(ui, |ui| {
             if groups.is_empty() {
                 ui.weak("No matches.");
@@ -69,7 +70,7 @@ impl ProbeApp {
                 match group.title {
                     None => {
                         for section in group.sections {
-                            ui.selectable_value(&mut self.selected, section, section.label());
+                            self.section_item(ui, section, shown);
                         }
                     }
                     Some(title) => {
@@ -80,17 +81,22 @@ impl ProbeApp {
                             .open(open)
                             .show(ui, |ui| {
                                 for section in group.sections {
-                                    ui.selectable_value(
-                                        &mut self.selected,
-                                        section,
-                                        section.label(),
-                                    );
+                                    self.section_item(ui, section, shown);
                                 }
                             });
                     }
                 }
             }
         });
+    }
+
+    fn section_item(&mut self, ui: &mut egui::Ui, section: Section, shown: Option<Section>) {
+        if ui
+            .selectable_label(shown == Some(section), section.label())
+            .clicked()
+        {
+            self.selected = section;
+        }
     }
 
     fn main_area(&mut self, ui: &mut egui::Ui) {
@@ -108,14 +114,20 @@ impl ProbeApp {
                 });
             ui.add_space(6.0);
         }
-        let title = match self.selected {
+        let query = Query::new(&self.search);
+        let groups = filter::filter_tree(TREE, &query, &self.entries);
+        let Some(shown) = filter::effective_section(&groups, self.selected) else {
+            ui.weak("No matches.");
+            return;
+        };
+        let title = match shown {
             Section::Summary => "Overview",
             section => section.label(),
         };
         ui.heading(title);
         ui.separator();
 
-        egui::ScrollArea::vertical().show(ui, |ui| match self.selected {
+        egui::ScrollArea::vertical().show(ui, |ui| match shown {
             Section::Summary => self.overview(ui),
             Section::Sensors => planned(ui, "Real-time telemetry", 3),
             Section::Benchmarks => planned(ui, "Benchmark suite", 4),
@@ -169,7 +181,7 @@ impl ProbeApp {
         let query = Query::new(&self.search);
         let rows = filter::visible_entries(&query, section, &self.entries);
         if rows.is_empty() {
-            ui.weak("No items to display.");
+            ui.weak("Nothing detected on this system.");
             return;
         }
         egui::Grid::new(("sheet", section))
