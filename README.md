@@ -63,7 +63,7 @@ The script uses `target/release/rust-probe-helper` by default. To install a help
 
 ### Building without cargo on the host (container)
 
-If you do not want Rust on your system, build in a container from the repository root. `:Z` relabels the mounted folder for SELinux, which also changes the labels of your project files. Run `restorecon -RF .` afterwards to restore them.
+If you do not want Rust on your system, build in a container from the repository root. `:Z` relabels the mounted folder for SELinux, which also changes the labels of your project files. Run `restorecon -RF .` afterwards to restore them. `:Z` also makes the folder private to this container: other containers that use the same folder lose access to it, so use it only for this build.
 
 ```sh
 podman run --rm -v "$PWD:/src:Z" -w /src rust:1.96 \
@@ -79,7 +79,7 @@ The install script copies two files, and only these two:
 | `/usr/libexec/rust-probe-panel/rust-probe-helper` | `root:root` | `0755`, not setuid |
 | `/usr/share/polkit-1/actions/io.github.ericksousa32.rust-probe-panel.policy` | `root:root` | `0644` |
 
-Before copying, it shows what it will install. It also refuses to continue if the helper or policy is missing, if `pkexec` is missing, if `/usr` is read-only, if any destination path is a symlink, or if a destination file is a directory. It creates only missing system folders (mode `0755`) and leaves existing ones unchanged. On SELinux systems it restores the file labels with `restorecon`. Running it again is safe.
+Before copying, it shows what it will install. It also refuses to continue if the helper or policy is missing, if `pkexec` is missing, if `/usr` is read-only, if any destination path is a symlink, or if a destination file is a directory. It creates only missing system folders (mode `0755`) and leaves existing ones unchanged. If `/usr/libexec/rust-probe-panel` or `/usr/share/polkit-1/actions` already exists and is not owned by `root:root`, or is writable by group or others, it refuses before copying anything and prints the command to fix the owner and mode. It does not change them for you. On SELinux systems it restores the file labels with `restorecon`. Running it again is safe.
 
 After installing, press **Check again** in the app; you do not need to restart it. Update the app and the helper together so both are the same version.
 
@@ -97,7 +97,7 @@ It removes the two files above, and the `/usr/libexec/rust-probe-panel` folder o
 
 ### Requirements
 
-- `pkexec` (package `polkit` on Fedora and Ubuntu) at `/usr/bin/pkexec`, and the `polkitd` service it talks to (started by the system bus on demand).
+- `pkexec` at `/usr/bin/pkexec`, and the `polkitd` service it talks to (started by the system bus on demand). Packages: `polkit` on Fedora; `pkexec` and `polkitd` on Ubuntu.
 - A polkit authentication agent running in your desktop session, so the password dialog can appear. Most desktops start one automatically.
 
 ### Troubleshooting
@@ -105,11 +105,12 @@ It removes the two files above, and the `/usr/libexec/rust-probe-panel` folder o
 | What you see | Cause and fix |
 |--------------|---------------|
 | The button is disabled, with "The privileged helper is not installed." | Run `sudo packaging/install-helper.sh` (see [Installing](#installing)). |
-| The button is disabled, with "pkexec (polkit) is not installed on this system." | Install `polkit` (Fedora and Ubuntu). |
-| The button is disabled, with "The installed helper is not protected…" | The helper or one of its folders is not owned by root, or is writable by others. Reinstall with the script. |
+| The button is disabled, with "pkexec (polkit) is not installed on this system." | Install `polkit` (Fedora), or `pkexec` and `polkitd` (Ubuntu). |
+| The button is disabled, with "The installed helper is not protected…" | The helper or one of its folders is not owned by root, or is writable by group or others. Fix the owner and mode of the folder (`sudo chown root:root DIR && sudo chmod 0755 DIR`), then run the install script again. The script refuses to install over an unsafe folder and does not fix it for you. |
 | "Permission was not granted…" under the banner | The password was not given or the dialog was closed, no polkit agent is running, or the helper could not start. Start the desktop's polkit agent, then try again. |
-| "Permission was granted, but the information could not be read." | Authorization worked, but the helper returned no usable data. Check that the app and the helper are the same version (reinstall the helper), then press the button again. |
-| "Permission was granted, but only part of the information could be read." | Some values were missing or could not be read. The values shown are correct; the rest are marked unavailable. |
+| "Permission was granted, but the information could not be read." | Authorization worked, but the helper could not read any value on this computer. Press the button again; if it repeats, the firmware does not expose these values to the helper. |
+| "Permission was granted, but only part of the information could be read." | Some values could not be read. The values shown are correct; the ones that could not be read keep showing "Requires elevated privileges". |
+| "The privileged helper returned invalid data." | Usually the app and the helper are different versions. Reinstall the helper from the same build as the app (see [Updating](#updating)), then try again. |
 | `install-helper.sh` says `/usr` is read-only | Your system mounts `/usr` read-only (immutable distros). The helper cannot be installed there with these scripts. |
 
 ## Known limitations
