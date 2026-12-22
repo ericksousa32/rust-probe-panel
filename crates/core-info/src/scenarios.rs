@@ -507,3 +507,11 @@ fn os_release_backslashes_are_literal_inside_single_quotes() {
     assert_eq!(value(&os.distro_name), "Example \\o/ Linux");
     assert_eq!(value(&os.distro_version), "1\"2");
 }
+
+#[test]
+fn a_denied_path_is_not_reported_as_missing() {
+    let f = Fixture::new();
+    let root = denied_root(&f, &["sys/class/dmi/id"]);
+    assert!(root.exists("sys/class/dmi/id"));
+    assert!(!root.exists("sys/class/dmi/other"));
+}

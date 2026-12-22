@@ -119,8 +119,13 @@ impl SysRoot {
         })
     }
 
+    /// Whether `path` is there. Being denied the answer counts as present, so
+    /// that reading it then reports the restriction.
     pub(crate) fn exists(&self, path: &str) -> bool {
-        self.root.join(path).exists()
+        match self.locate(path).and_then(|p| p.try_exists()) {
+            Ok(found) => found,
+            Err(e) => e.kind() == io::ErrorKind::PermissionDenied,
+        }
     }
 
     /// Final component of a symlink target (e.g. the driver of a device).
