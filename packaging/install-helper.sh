@@ -3,7 +3,7 @@
 #
 # Build as your normal user first, then install as root:
 #   cargo build --release --locked -p helper
-#   sudo packaging/install-helper.sh [path/to/rust-probe-helper]
+#   sudo packaging/install-helper.sh
 #
 # This script never compiles, never calls sudo, and downloads or installs no
 # packages. Re-running it is safe: the files are replaced with the same content.
@@ -36,7 +36,7 @@ This script must run as root. It does not compile or call sudo by itself.
 1. Build as your normal user:
      cargo build --release --locked -p helper
 2. Install as root:
-     sudo "${0}" [path/to/rust-probe-helper]
+     sudo packaging/install-helper.sh
 EOF
   exit 1
 fi
@@ -67,6 +67,18 @@ for path in "${HELPER_DEST}" "${POLICY_DEST}"; do
   [[ ! -d "${path}" ]] || die "refusing to install: ${path} is a directory"
 done
 
+# An existing folder that a non-root user could change is refused before any file
+# is copied. The script does not fix it silently: its owner and mode must be corrected first.
+for dir in "${POLICY_DIR}" "${LIBEXEC_DIR}"; do
+  [[ -e "${dir}" ]] || continue
+  [[ -d "${dir}" ]] \
+    || die "${dir} exists and is not a folder. Rename or remove it, then run this script again. Nothing was installed."
+  read -r owner group mode < <(stat -c '%U %G %a' -- "${dir}")
+  if [[ "${owner}:${group}" != "root:root" ]] || (( (8#${mode} & 022) != 0 )); then
+    die "${dir} is not safe (owner ${owner}:${group}, mode ${mode}). It must be owned by root:root and not writable by group or others. Fix it with: sudo chown root:root '${dir}' && sudo chmod 0755 '${dir}', then run this script again. Nothing was installed."
+  fi
+done
+
 cat <<EOF
 About to install:
   ${helper_src}
@@ -76,7 +88,7 @@ About to install:
 EOF
 
 # Create only the folders that are missing. Existing system folders keep their
-# owner and mode. mkdir -m sets the mode exactly, regardless of umask.
+# owner and mode. The new folder gets mode 0755 explicitly, regardless of umask.
 for dir in "${POLICY_DIR}" "${LIBEXEC_DIR}"; do
   if [[ ! -e "${dir}" ]]; then
     mkdir -p -- "${dir}"
