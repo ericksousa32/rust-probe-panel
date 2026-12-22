@@ -3,7 +3,9 @@
 
 pub mod smbios;
 
-use model::privileged::{HelperReport, MAX_TEXT_CHARS, ModuleReading, PROTOCOL_VERSION, Reading};
+use model::privileged::{
+    HelperReport, MAX_OUTPUT_BYTES, MAX_TEXT_CHARS, ModuleReading, PROTOCOL_VERSION, Reading,
+};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
@@ -24,6 +26,20 @@ pub fn collect(root: &Path) -> HelperReport {
         chassis_serial: serial("chassis_serial"),
         memory_modules: modules(&root.join(DMI_TABLE)),
     }
+}
+
+/// The report as JSON within [`MAX_OUTPUT_BYTES`]. A module list too large for
+/// it is marked as failed, so the serial numbers still arrive.
+pub fn encode(mut report: HelperReport) -> Option<Vec<u8>> {
+    let fits = |report: &HelperReport| {
+        serde_json::to_vec(report)
+            .ok()
+            .filter(|json| json.len() <= MAX_OUTPUT_BYTES)
+    };
+    fits(&report).or_else(|| {
+        report.memory_modules = Reading::Failed;
+        fits(&report)
+    })
 }
 
 /// At most `limit` bytes; a longer file is an error, not a truncated value.

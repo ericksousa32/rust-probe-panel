@@ -1,7 +1,10 @@
 //! Synthetic SMBIOS tables; no data from a real machine.
 
 use helper::smbios::{Malformed, memory_modules};
-use model::privileged::{MAX_MODULES, PROTOCOL_VERSION, Reading};
+use model::privileged::{
+    HelperReport, MAX_MODULES, MAX_OUTPUT_BYTES, MAX_TEXT_CHARS, ModuleReading, PROTOCOL_VERSION,
+    Reading,
+};
 use std::fs;
 
 /// Structure with a formatted area of `length` bytes and the given strings.
@@ -135,4 +138,28 @@ fn collect_reads_only_fixed_paths_and_flags_what_fails() {
     fs::write(tables.join("DMI"), device(2048)).unwrap();
     assert!(matches!(helper::collect(&root).memory_modules, Reading::Value(m) if m.len() == 1));
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn an_oversized_module_list_does_not_lose_the_serials() {
+    let text = Some("\u{1d11e}".repeat(MAX_TEXT_CHARS));
+    let module = ModuleReading {
+        slot: text.clone(),
+        manufacturer: text.clone(),
+        part_number: text,
+        ..Default::default()
+    };
+    let report = HelperReport {
+        protocol_version: PROTOCOL_VERSION,
+        system_serial: Reading::Value("FIXTURE".into()),
+        board_serial: Reading::Missing,
+        chassis_serial: Reading::Missing,
+        memory_modules: Reading::Value(vec![module; MAX_MODULES]),
+    };
+    assert!(serde_json::to_vec(&report).unwrap().len() > MAX_OUTPUT_BYTES);
+    let json = helper::encode(report).expect("encoded");
+    assert!(json.len() <= MAX_OUTPUT_BYTES);
+    let sent: HelperReport = serde_json::from_slice(&json).unwrap();
+    assert_eq!(sent.system_serial, Reading::Value("FIXTURE".into()));
+    assert_eq!(sent.memory_modules, Reading::Failed);
 }

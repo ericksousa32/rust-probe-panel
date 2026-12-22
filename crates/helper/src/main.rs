@@ -4,7 +4,6 @@
 //!
 //! Exit codes avoid 126 and 127, which `pkexec` uses for itself.
 
-use model::privileged::MAX_OUTPUT_BYTES;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -25,14 +24,10 @@ fn main() -> ExitCode {
         std::process::exit(EXIT_TIMEOUT);
     });
 
-    let report = helper::collect(Path::new("/"));
-    let written = serde_json::to_vec(&report)
-        .ok()
-        .filter(|json| json.len() <= MAX_OUTPUT_BYTES)
-        .is_some_and(|json| {
-            let mut out = std::io::stdout().lock();
-            out.write_all(&json).and_then(|()| out.flush()).is_ok()
-        });
+    let written = helper::encode(helper::collect(Path::new("/"))).is_some_and(|json| {
+        let mut out = std::io::stdout().lock();
+        out.write_all(&json).and_then(|()| out.flush()).is_ok()
+    });
     if written {
         ExitCode::SUCCESS
     } else {
