@@ -5,7 +5,7 @@ pub mod smbios;
 
 use model::privileged::{
     HelperReport, MAX_OUTPUT_BYTES, MAX_TEXT_CHARS, ModuleReading, PROTOCOL_VERSION, Reading,
-    is_bidi_control,
+    is_invisible,
 };
 use std::fs::File;
 use std::io::{self, Read};
@@ -59,7 +59,7 @@ fn read_bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
 fn clean(bytes: &[u8]) -> Option<String> {
     let text: String = String::from_utf8_lossy(bytes)
         .chars()
-        .filter(|&c| !c.is_control() && !is_bidi_control(c))
+        .filter(|&c| !c.is_control() && !is_invisible(c))
         .collect();
     let text: String = text.trim().chars().take(MAX_TEXT_CHARS).collect();
     core_info::dmi_text(&text).filter(|t| !t.eq_ignore_ascii_case("unknown"))
