@@ -1,5 +1,5 @@
-//! SAMPLE data for the start screen until real collection exists (stage 2).
-//! Every origin is `SourceKind::Mock` and the UI shows a warning banner.
+//! SAMPLE data for tests and `--demo`. Every origin is `SourceKind::Mock` and
+//! the UI shows a warning banner.
 
 use model::inventory::{
     BoardInfo, CacheKind, CpuCache, CpuInfo, DisplayServer, GpuInfo, MemoryInfo, MemoryModule,

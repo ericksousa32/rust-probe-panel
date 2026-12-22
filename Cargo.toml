@@ -11,6 +11,7 @@ repository = "https://github.com/ericksousa32/rust-probe-panel"
 
 [workspace.dependencies]
 # Internal crates (add the others once they have a consumer)
+core-info = { path = "crates/core-info" }
 model = { path = "crates/model" }
 
 # External

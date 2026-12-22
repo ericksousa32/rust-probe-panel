@@ -1,32 +1,68 @@
 //! Main window state and rendering.
 
 use crate::filter::{self, Query};
+use crate::loader::{CollectorFailed, Loader, Snapshot};
 use crate::mock;
 use crate::nav::{Section, TREE};
 use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
 
+enum State {
+    Loading(Loader),
+    Ready,
+    Failed,
+}
+
 pub struct ProbeApp {
     selected: Section,
     search: String,
     sidebar_open: bool,
+    state: State,
     inventory: model::Inventory,
+    /// Empty until the collection finishes.
     entries: Vec<Entry>,
+    problems: Vec<String>,
     /// `true` while the displayed data comes from `mock`.
     is_mock: bool,
 }
 
 impl ProbeApp {
-    pub fn new() -> Self {
-        let inventory = mock::inventory();
-        let entries = sheet::inventory_entries(&inventory);
+    pub fn new(ctx: egui::Context, demo: bool) -> Self {
+        let collect = move || {
+            if demo {
+                Snapshot {
+                    inventory: mock::inventory(),
+                    problems: Vec::new(),
+                }
+            } else {
+                Snapshot::from_system()
+            }
+        };
         Self {
             selected: Section::Summary,
             search: String::new(),
             sidebar_open: true,
-            inventory,
-            entries,
-            is_mock: true,
+            state: State::Loading(Loader::spawn(collect, move || ctx.request_repaint())),
+            inventory: model::Inventory::default(),
+            entries: Vec::new(),
+            problems: Vec::new(),
+            is_mock: demo,
+        }
+    }
+
+    fn poll_collection(&mut self) {
+        let State::Loading(loader) = &self.state else {
+            return;
+        };
+        match loader.poll() {
+            None => {}
+            Some(Ok(snapshot)) => {
+                self.entries = sheet::inventory_entries(&snapshot.inventory);
+                self.inventory = snapshot.inventory;
+                self.problems = snapshot.problems;
+                self.state = State::Ready;
+            }
+            Some(Err(CollectorFailed)) => self.state = State::Failed,
         }
     }
 
@@ -107,12 +143,26 @@ impl ProbeApp {
                 .corner_radius(4.0)
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("SAMPLE DATA (mock) · real collection arrives in Stage 2")
+                        RichText::new("SAMPLE DATA (mock) · started with --demo")
                             .color(Color32::WHITE)
                             .strong(),
                     );
                 });
             ui.add_space(6.0);
+        }
+        match self.state {
+            State::Loading(_) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Reading hardware information…");
+                });
+                return;
+            }
+            State::Failed => {
+                ui.label("Hardware information could not be collected. Restart the app to retry.");
+                return;
+            }
+            State::Ready => {}
         }
         let query = Query::new(&self.search);
         let groups = filter::filter_tree(TREE, &query, &self.entries);
@@ -175,6 +225,18 @@ impl ProbeApp {
                     ui.end_row();
                 }
             });
+        if !self.problems.is_empty() {
+            ui.add_space(12.0);
+            let title = format!(
+                "Some information could not be read ({})",
+                self.problems.len()
+            );
+            egui::CollapsingHeader::new(title).show(ui, |ui| {
+                for problem in &self.problems {
+                    ui.label(problem);
+                }
+            });
+        }
     }
 
     fn sheet(&self, ui: &mut egui::Ui, section: Section) {
@@ -184,7 +246,10 @@ impl ProbeApp {
             ui.weak("Nothing detected on this system.");
             return;
         }
+        // Long values (CPU flags) wrap instead of widening the sheet.
+        let column = (ui.available_width() / 3.0).max(160.0);
         egui::Grid::new(("sheet", section))
+            .max_col_width(column)
             .num_columns(3)
             .striped(true)
             .spacing([24.0, 6.0])
@@ -195,7 +260,7 @@ impl ProbeApp {
                 ui.end_row();
                 for entry in rows {
                     ui.label(&entry.key);
-                    ui.label(&entry.value);
+                    ui.add(egui::Label::new(&entry.value).wrap());
                     ui.weak(entry.source.as_deref().unwrap_or("—"));
                     ui.end_row();
                 }
@@ -209,6 +274,7 @@ fn planned(ui: &mut egui::Ui, what: &str, stage: u8) {
 
 impl eframe::App for ProbeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll_collection();
         egui::Panel::top("alerts").show(ui, |ui| self.alert_bar(ui));
         // Local copy: the panel may change the state (drag to close) while the
         // closure borrows `self`.
@@ -219,5 +285,40 @@ impl eframe::App for ProbeApp {
             .show_collapsible(ui, &mut sidebar_open, |ui| self.sidebar(ui));
         self.sidebar_open = sidebar_open;
         egui::CentralPanel::default().show(ui, |ui| self.main_area(ui));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Renders frames without a window until the collection is picked up.
+    #[test]
+    fn renders_loading_then_every_section() {
+        let ctx = egui::Context::default();
+        let mut app = ProbeApp::new(ctx.clone(), true);
+        let frame = |app: &mut ProbeApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.poll_collection();
+                app.main_area(ui);
+            });
+            // There is no renderer to upload textures to.
+            output.textures_delta.clear();
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while matches!(app.state, State::Loading(_)) {
+            assert!(std::time::Instant::now() < deadline);
+            frame(&mut app);
+        }
+        assert!(matches!(app.state, State::Ready));
+        for group in TREE {
+            for &section in group.sections {
+                app.selected = section;
+                frame(&mut app);
+            }
+        }
+        app.problems.push("storage: example".into());
+        app.selected = Section::Summary;
+        frame(&mut app);
     }
 }
