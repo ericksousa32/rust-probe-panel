@@ -35,7 +35,7 @@ pub enum InventoryError {
         #[source]
         source: std::io::Error,
     },
-    #[error("permission denied reading {path} (requires the privileged helper)")]
+    #[error("permission denied reading {path}")]
     PermissionDenied { path: PathBuf },
     #[error("unexpected format in {path}: {detail}")]
     Parse { path: PathBuf, detail: String },

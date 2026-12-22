@@ -553,3 +553,11 @@ fn a_disk_that_cannot_be_inspected_is_a_partial_failure() {
     assert_eq!(names, ["sdb"]);
     assert!(failures.iter().any(|f| f.provider == "storage"));
 }
+
+#[test]
+fn permission_errors_do_not_promise_the_helper() {
+    let error = crate::InventoryError::PermissionDenied {
+        path: "/proc/meminfo".into(),
+    };
+    assert_eq!(error.to_string(), "permission denied reading /proc/meminfo");
+}
