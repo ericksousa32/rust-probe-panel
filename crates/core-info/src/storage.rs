@@ -21,17 +21,33 @@ impl StorageProvider {
         Self { root }
     }
 
-    fn device(&self, name: &str, db: &PciIds) -> Option<StorageDevice> {
+    fn device(
+        &self,
+        name: &str,
+        db: &PciIds,
+        failure: &mut Option<InventoryError>,
+    ) -> Option<StorageDevice> {
         let dir = format!("{BLOCK}/{name}");
         // eMMC boot and replay-protected areas are part of the chip, not disks.
         let emmc_area =
             name.starts_with("mmcblk") && (name.contains("boot") || name.ends_with("rpmb"));
-        let skipped = SKIPPED.iter().any(|p| name.starts_with(p))
-            || emmc_area
-            || self.root.exists(&format!("{dir}/partition"))
+        if emmc_area || SKIPPED.iter().any(|p| name.starts_with(p)) {
+            return None;
+        }
+        // A disk that cannot be inspected is left out and reported.
+        let mut probe = |file: &str| {
+            let path = format!("{dir}/{file}");
+            self.root
+                .probe(&path)
+                .map_err(|e| {
+                    failure.get_or_insert_with(|| io_error(&path, e));
+                })
+                .ok()
+        };
+        let skipped = probe("partition")?
             // Per-path nodes of NVMe multipath.
             || self.root.text(&format!("{dir}/hidden")).as_deref() == Some("1")
-            || !self.root.exists(&format!("{dir}/device"));
+            || !probe("device")?;
         if skipped {
             return None;
         }
@@ -126,9 +142,12 @@ impl InventoryProvider for StorageProvider {
     fn collect(&self, inventory: &mut Inventory) -> Result<(), InventoryError> {
         let names = self.root.list(BLOCK).map_err(|e| io_error(BLOCK, e))?;
         let db = PciIds::load(&self.root);
-        inventory
-            .storage
-            .extend(names.iter().filter_map(|name| self.device(name, &db)));
-        Ok(())
+        let mut failure = None;
+        inventory.storage.extend(
+            names
+                .iter()
+                .filter_map(|name| self.device(name, &db, &mut failure)),
+        );
+        failure.map_or(Ok(()), Err)
     }
 }

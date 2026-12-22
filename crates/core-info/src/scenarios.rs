@@ -539,3 +539,17 @@ fn a_denied_wireless_probe_does_not_mean_wireless() {
     let (inventory, _) = collect_from(&root, Session::default());
     assert!(inventory.network[0].is_wireless.is_absent());
 }
+
+#[test]
+fn a_disk_that_cannot_be_inspected_is_a_partial_failure() {
+    let f = Fixture::new();
+    for name in ["sda", "sdb"] {
+        f.write(&format!("sys/class/block/{name}/size"), "8192")
+            .dir(&format!("sys/class/block/{name}/device"));
+    }
+    let root = denied_root(&f, &["sys/class/block/sda/partition"]);
+    let (inventory, failures) = collect_from(&root, Session::default());
+    let names: Vec<_> = inventory.storage.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["sdb"]);
+    assert!(failures.iter().any(|f| f.provider == "storage"));
+}
