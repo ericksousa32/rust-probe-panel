@@ -241,6 +241,8 @@ pub struct Request {
     state: State,
     /// A new availability check in progress.
     checking: Option<Receiver<Availability>>,
+    /// An earlier report resolved something.
+    read_any: bool,
     /// The user closed the banner for this session.
     pub dismissed: bool,
 }
@@ -252,6 +254,7 @@ impl Request {
             executor,
             state: State::Idle,
             checking: None,
+            read_any: false,
             dismissed: false,
         }
     }
@@ -313,10 +316,12 @@ impl Request {
 
     /// Records how much of the last report could be used.
     pub fn applied(&mut self, applied: Applied) {
+        self.read_any |= applied != Applied::Nothing;
         self.state = match applied {
             Applied::Complete => State::Idle,
-            Applied::Partial => State::Unread(PARTLY_READ),
-            Applied::Nothing => State::Unread(NOTHING_READ),
+            // Nothing new does not undo what an earlier report filled in.
+            Applied::Nothing if !self.read_any => State::Unread(NOTHING_READ),
+            Applied::Partial | Applied::Nothing => State::Unread(PARTLY_READ),
         };
     }
 

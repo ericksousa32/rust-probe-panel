@@ -494,6 +494,10 @@ mod tests {
         report.system_serial = Reading::Value("FIXTURE".into());
         assert!(ask(&mut app, &report).contains("only part"));
         assert!(app.entries.iter().any(|e| e.value == "FIXTURE"));
+        // The same partial answer again, then one with nothing at all.
+        assert!(ask(&mut app, &report).contains("only part"));
+        report.system_serial = Reading::Failed;
+        assert!(ask(&mut app, &report).contains("only part"));
         assert!(app.shows_permission_banner());
     }
 
