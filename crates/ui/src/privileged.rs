@@ -543,10 +543,26 @@ pub(crate) mod tests {
     #[ignore = "needs pkexec, polkit and the installed helper"]
     fn end_to_end_in_a_container() {
         let reply = interpret(SystemExecutor.run());
+        // Only the kind of reply is printed: a report holds serial numbers.
+        let got = kind(&reply);
         match std::env::var("EXPECT").as_deref() {
-            Ok("granted") => assert!(matches!(reply, Reply::Data(_)), "{reply:?}"),
-            Ok("refused") => assert_eq!(reply, Reply::Failed(Failure::NotAuthorized)),
+            Ok("granted") => assert!(got == "data", "got {got}"),
+            Ok("refused") => assert!(got == "Failed(NotAuthorized)", "got {got}"),
             _ => panic!("set EXPECT"),
         }
+    }
+
+    /// A reply described without its contents.
+    fn kind(reply: &Reply) -> String {
+        match reply {
+            Reply::Data(_) => "data".into(),
+            Reply::Dismissed => "dismissed".into(),
+            Reply::Failed(failure) => format!("Failed({failure:?})"),
+        }
+    }
+
+    #[test]
+    fn e2e_messages_never_carry_the_report() {
+        assert_eq!(kind(&interpret(success())), "data");
     }
 }
