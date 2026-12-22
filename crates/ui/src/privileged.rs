@@ -68,7 +68,8 @@ fn stat(path: &Path) -> io::Result<Stat> {
 }
 
 /// The helper and every directory above it must be real (no symlinks), owned
-/// by root and not writable by group or others.
+/// by root and not writable by group or others. The helper itself must not be
+/// setuid or setgid: its rights come from `pkexec` only.
 fn check_helper(path: &Path, stat: impl Fn(&Path) -> io::Result<Stat>) -> Availability {
     for (depth, part) in path.ancestors().enumerate() {
         let meta = match stat(part) {
@@ -81,7 +82,8 @@ fn check_helper(path: &Path, stat: impl Fn(&Path) -> io::Result<Stat>) -> Availa
         } else {
             meta.is_dir
         };
-        if !right_kind || meta.uid != 0 || meta.mode & 0o022 != 0 {
+        let set_id = depth == 0 && meta.mode & 0o6000 != 0;
+        if !right_kind || set_id || meta.uid != 0 || meta.mode & 0o022 != 0 {
             return Availability::Unsafe;
         }
     }
@@ -523,6 +525,16 @@ pub(crate) mod tests {
                 });
                 assert_eq!(result, Availability::Unsafe, "{bad:?}");
             }
+        }
+        for mode in [0o4755, 0o2755, 0o6755] {
+            let result = check_helper(helper, |p| {
+                let mut stat = good(p);
+                if p == helper {
+                    stat.mode = mode;
+                }
+                Ok(stat)
+            });
+            assert_eq!(result, Availability::Unsafe, "{mode:o}");
         }
         let missing = check_helper(helper, |_| Err(io::ErrorKind::NotFound.into()));
         assert_eq!(missing, Availability::NotInstalled);
