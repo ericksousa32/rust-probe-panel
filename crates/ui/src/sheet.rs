@@ -128,6 +128,21 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &cpu.logical_cores,
             number,
         );
+        // Only hybrid CPUs have these; skip the rows elsewhere.
+        if cpu.performance_cores.is_present() || cpu.efficiency_cores.is_present() {
+            b.push(
+                Section::Cpu,
+                format!("{p}Performance cores"),
+                &cpu.performance_cores,
+                number,
+            );
+            b.push(
+                Section::Cpu,
+                format!("{p}Efficiency cores"),
+                &cpu.efficiency_cores,
+                number,
+            );
+        }
         b.push(Section::Cpu, format!("{p}Base clock"), &cpu.base_mhz, mhz);
         b.push(Section::Cpu, format!("{p}Max clock"), &cpu.max_mhz, mhz);
         for cache in &cpu.caches {
@@ -255,6 +270,24 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &board.bios_date,
             String::clone,
         );
+        b.push(
+            Section::Board,
+            "System serial",
+            &board.system_serial,
+            String::clone,
+        );
+        b.push(
+            Section::Board,
+            "Board serial",
+            &board.board_serial,
+            String::clone,
+        );
+        b.push(
+            Section::Board,
+            "Chassis serial",
+            &board.chassis_serial,
+            String::clone,
+        );
     }
 
     for disk in &inv.storage {
@@ -296,6 +329,12 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &disk.link,
             String::clone,
         );
+        b.push(
+            Section::Storage,
+            format!("{n} · Controller"),
+            &disk.controller,
+            String::clone,
+        );
     }
 
     for (i, gpu) in inv.gpus.iter().enumerate() {
@@ -320,10 +359,17 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             String::clone,
         );
         b.push(Section::Gpu, format!("{p}VRAM"), &gpu.vram_bytes, bytes);
+        b.push(Section::Gpu, format!("{p}Link"), &gpu.link, String::clone);
     }
 
     for nic in &inv.network {
         let n = &nic.name;
+        b.push(
+            Section::Network,
+            format!("{n} · Model"),
+            &nic.model,
+            String::clone,
+        );
         b.push(
             Section::Network,
             format!("{n} · MAC"),
@@ -369,6 +415,8 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &os.graphics_driver,
             String::clone,
         );
+        b.push(Section::Os, "Mesa", &os.mesa_version, String::clone);
+        b.push(Section::Os, "Desktop", &os.desktop, String::clone);
     }
 
     b.entries

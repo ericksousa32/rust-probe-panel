@@ -30,6 +30,8 @@ fn full_inventory() -> Inventory {
             model_name: field("CPU X".into(), DataSource::kind_only(SourceKind::Procfs)),
             physical_cores: field(8, sysfs("/sys/devices/system/cpu")),
             logical_cores: field(16, sysfs("/sys/devices/system/cpu")),
+            performance_cores: Field::Absent,
+            efficiency_cores: Field::Absent,
             base_mhz: field(3800.5, sysfs("base_frequency")),
             max_mhz: Field::Absent,
             caches: vec![CpuCache {
@@ -66,6 +68,7 @@ fn full_inventory() -> Inventory {
             capacity_bytes: field(1_000_000_000_000, sysfs("size")),
             rotational: field(false, sysfs("queue/rotational")),
             link: Field::Absent,
+            controller: Field::Absent,
         }],
         gpus: vec![GpuInfo::default()],
         network: vec![NetworkInterface {
@@ -74,6 +77,7 @@ fn full_inventory() -> Inventory {
             driver: Field::Absent,
             link_speed_mbps: field(1000, sysfs("speed")),
             is_wireless: Field::Absent,
+            model: field("NIC".into(), sysfs("device")),
         }],
         os: Some(OsInfo {
             display_server: field(

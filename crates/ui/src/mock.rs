@@ -30,6 +30,8 @@ pub fn inventory() -> Inventory {
             model_name: m("ExampleChip X8 (mock)".to_owned()),
             physical_cores: m(8),
             logical_cores: m(16),
+            performance_cores: Field::Absent,
+            efficiency_cores: Field::Absent,
             base_mhz: m(3800.0),
             max_mhz: m(5200.0),
             caches: vec![
@@ -70,6 +72,9 @@ pub fn inventory() -> Inventory {
             bios_vendor: m("Example BIOS".to_owned()),
             bios_version: m("1.23".to_owned()),
             bios_date: Field::Absent,
+            system_serial: Field::restricted(DataSource::mock()),
+            board_serial: Field::restricted(DataSource::mock()),
+            chassis_serial: Field::Absent,
         }),
         storage: vec![StorageDevice {
             name: "nvme0n1".to_owned(),
@@ -78,6 +83,7 @@ pub fn inventory() -> Inventory {
             capacity_bytes: m(1000 * 1000 * 1000 * 1000),
             rotational: m(false),
             link: m("PCIe 4.0 x4".to_owned()),
+            controller: m("Example NVMe controller".to_owned()),
         }],
         gpus: vec![GpuInfo {
             vendor: m("ExampleGPU".to_owned()),
@@ -85,6 +91,7 @@ pub fn inventory() -> Inventory {
             driver: m("example-drm".to_owned()),
             pci_slot: m("0000:03:00.0".to_owned()),
             vram_bytes: m(12 * GIB),
+            link: m("PCIe 5.0 x16".to_owned()),
         }],
         network: vec![NetworkInterface {
             name: "enp5s0".to_owned(),
@@ -92,6 +99,7 @@ pub fn inventory() -> Inventory {
             driver: m("example-net".to_owned()),
             link_speed_mbps: m(2500),
             is_wireless: m(false),
+            model: m("Example 2.5GbE".to_owned()),
         }],
         os: Some(OsInfo {
             kernel_release: m("6.0.0-example".to_owned()),
@@ -99,7 +107,9 @@ pub fn inventory() -> Inventory {
             distro_version: m("1.0".to_owned()),
             init_system: m("systemd".to_owned()),
             display_server: m(DisplayServer::Wayland),
-            graphics_driver: m("Mesa (example)".to_owned()),
+            graphics_driver: m("example-drm".to_owned()),
+            mesa_version: m("0.0.0-example".to_owned()),
+            desktop: m("ExampleDE".to_owned()),
         }),
     }
 }
