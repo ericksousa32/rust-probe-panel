@@ -478,3 +478,20 @@ fn a_failed_pci_listing_keeps_the_platform_gpus() {
     assert_eq!(inventory.gpus.len(), 1);
     assert!(failed(&failures).contains(&"gpu"));
 }
+
+#[test]
+fn short_dmi_placeholders_are_absent_only_as_whole_values() {
+    let f = Fixture::new();
+    let dmi = "sys/class/dmi/id";
+    f.write(&format!("{dmi}/sys_vendor"), "N/A")
+        .write(&format!("{dmi}/product_name"), "0")
+        .write(&format!("{dmi}/board_vendor"), "O.E.M.")
+        .write(&format!("{dmi}/board_name"), "N/A-100")
+        .write(&format!("{dmi}/bios_version"), "0.10");
+    let board = f.collect().0.board.expect("board section");
+    assert!(board.system_vendor.is_absent());
+    assert!(board.product_name.is_absent());
+    assert!(board.board_vendor.is_absent());
+    assert_eq!(value(&board.board_name), "N/A-100");
+    assert_eq!(value(&board.bios_version), "0.10");
+}

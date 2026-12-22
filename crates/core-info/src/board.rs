@@ -8,7 +8,7 @@ use model::{Field, Inventory};
 const DMI: &str = "sys/class/dmi/id";
 
 /// Filler strings vendors leave in the firmware tables.
-const PLACEHOLDERS: [&str; 8] = [
+const PLACEHOLDERS: [&str; 11] = [
     "to be filled by o.e.m.",
     "default string",
     "system manufacturer",
@@ -17,6 +17,9 @@ const PLACEHOLDERS: [&str; 8] = [
     "not specified",
     "not applicable",
     "none",
+    "n/a",
+    "0",
+    "o.e.m.",
 ];
 
 /// Reads `/sys/class/dmi/id`. Serial numbers there are root-only.
