@@ -231,6 +231,12 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             );
             b.push(
                 Section::Memory,
+                format!("{slot} · Configured speed"),
+                &module.configured_speed_mts,
+                |v| format!("{v} MT/s"),
+            );
+            b.push(
+                Section::Memory,
                 format!("{slot} · Manufacturer"),
                 &module.manufacturer,
                 String::clone,

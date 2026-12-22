@@ -4,8 +4,11 @@ use crate::filter::{self, Query};
 use crate::loader::{CollectorFailed, Loader, Snapshot};
 use crate::mock;
 use crate::nav::{Section, TREE};
+use crate::privileged::{Request, SampleExecutor, SystemExecutor};
 use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
+use model::privileged::has_restricted;
+use std::sync::Arc;
 
 enum State {
     Loading(Loader),
@@ -24,6 +27,8 @@ pub struct ProbeApp {
     problems: Vec<String>,
     /// `true` while the displayed data comes from `mock`.
     is_mock: bool,
+    /// Permission to read what is restricted.
+    request: Request,
 }
 
 impl ProbeApp {
@@ -47,6 +52,11 @@ impl ProbeApp {
             entries: Vec::new(),
             problems: Vec::new(),
             is_mock: demo,
+            request: Request::new(if demo {
+                Arc::new(SampleExecutor)
+            } else {
+                Arc::new(SystemExecutor)
+            }),
         }
     }
 
@@ -64,6 +74,63 @@ impl ProbeApp {
             }
             Some(Err(CollectorFailed)) => self.state = State::Failed,
         }
+    }
+
+    fn poll_request(&mut self) {
+        if let Some(report) = self.request.poll() {
+            report.apply(&mut self.inventory);
+            self.entries = sheet::inventory_entries(&self.inventory);
+        }
+    }
+
+    fn shows_permission_banner(&self) -> bool {
+        matches!(self.state, State::Ready)
+            && !self.request.dismissed
+            && has_restricted(&self.inventory)
+    }
+
+    fn permission_banner(&mut self, ui: &mut egui::Ui) {
+        const ORANGE: Color32 = Color32::from_rgb(230, 126, 34);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button("✕")
+                    .on_hover_text("Hide until the app restarts")
+                    .clicked()
+                {
+                    self.request.dismissed = true;
+                }
+                let why_not = self.request.availability().explanation();
+                let waiting = self.request.is_waiting();
+                let button = ui.add_enabled(
+                    why_not.is_none() && !waiting,
+                    egui::Button::new("Read with administrator rights"),
+                );
+                if button.clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.request.start(move || ctx.request_repaint());
+                }
+                // The text takes what the buttons leave, and wraps.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if waiting {
+                        ui.spinner();
+                    }
+                    let text = if waiting {
+                        "Waiting for authorization…"
+                    } else if let Some(failure) = self.request.failure() {
+                        failure.message()
+                    } else {
+                        why_not.unwrap_or(
+                            "Administrator rights are needed to read some information \
+                             (serial numbers and memory modules).",
+                        )
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).color(ORANGE)).wrap());
+                });
+            });
+        });
+        ui.add_space(4.0);
     }
 
     fn alert_bar(&mut self, ui: &mut egui::Ui) {
@@ -275,7 +342,11 @@ fn planned(ui: &mut egui::Ui, what: &str, stage: u8) {
 impl eframe::App for ProbeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_collection();
+        self.poll_request();
         egui::Panel::top("alerts").show(ui, |ui| self.alert_bar(ui));
+        if self.shows_permission_banner() {
+            egui::Panel::top("permission").show(ui, |ui| self.permission_banner(ui));
+        }
         // Local copy: the panel may change the state (drag to close) while the
         // closure borrows `self`.
         let mut sidebar_open = self.sidebar_open;
@@ -291,6 +362,8 @@ impl eframe::App for ProbeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::privileged::Availability;
+    use crate::privileged::tests::{exit, fake, success};
 
     /// Renders frames without a window until the collection is picked up.
     #[test]
@@ -320,5 +393,60 @@ mod tests {
         app.problems.push("storage: example".into());
         app.selected = Section::Summary;
         frame(&mut app);
+    }
+
+    #[test]
+    fn permission_fills_the_restricted_fields_and_removes_the_banner() {
+        let ctx = egui::Context::default();
+        let mut app = ProbeApp::new(ctx.clone(), true);
+        let (fake, answer) = fake(Availability::Ready);
+        app.request = Request::new(fake);
+        let frame = |app: &mut ProbeApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.poll_collection();
+                app.poll_request();
+                if app.shows_permission_banner() {
+                    app.permission_banner(ui);
+                }
+            });
+            output.textures_delta.clear();
+        };
+        let wait = |app: &mut ProbeApp, done: fn(&ProbeApp) -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !done(app) {
+                assert!(std::time::Instant::now() < deadline);
+                frame(app);
+            }
+        };
+        wait(&mut app, |app| matches!(app.state, State::Ready));
+        assert!(app.shows_permission_banner());
+
+        for result in [exit(126, ""), exit(127, "")] {
+            answer.send(result).unwrap();
+            app.request.start(|| {});
+            wait(&mut app, |app| !app.request.is_waiting());
+            assert!(app.shows_permission_banner());
+        }
+
+        app.request.start(|| {});
+        frame(&mut app);
+        answer.send(success()).unwrap();
+        wait(&mut app, |app| !app.request.is_waiting());
+        assert!(!app.shows_permission_banner());
+        assert!(
+            app.entries
+                .iter()
+                .any(|e| e.key == "System serial" && e.value == "FIXTURE")
+        );
+    }
+
+    #[test]
+    fn the_banner_stays_closed_once_dismissed() {
+        let mut app = ProbeApp::new(egui::Context::default(), true);
+        app.state = State::Ready;
+        app.inventory = mock::inventory();
+        assert!(app.shows_permission_banner());
+        app.request.dismissed = true;
+        assert!(!app.shows_permission_banner());
     }
 }

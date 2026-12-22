@@ -7,6 +7,7 @@ mod filter;
 mod loader;
 mod mock;
 mod nav;
+mod privileged;
 mod sheet;
 
 fn main() -> anyhow::Result<()> {
