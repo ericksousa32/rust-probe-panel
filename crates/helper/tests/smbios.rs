@@ -30,13 +30,14 @@ fn device(size: u16) -> Vec<u8> {
         &[
             (0x0c, &size.to_le_bytes()),
             (0x10, &[1]),
+            (0x11, &[4]),
             (0x12, &[0x1a]),
             (0x15, &3200u16.to_le_bytes()),
             (0x17, &[2]),
             (0x1a, &[3]),
             (0x20, &2933u16.to_le_bytes()),
         ],
-        &["SLOT A", "Example Memory", "EX-1234  "],
+        &["SLOT A", "Example Memory", "EX-1234  ", "BANK 0"],
     )
 }
 
@@ -51,6 +52,7 @@ fn reads_a_module_and_skips_other_structures_and_empty_slots() {
     assert_eq!(modules.len(), 1);
     let m = &modules[0];
     assert_eq!(m.slot.as_deref(), Some("SLOT A"));
+    assert_eq!(m.bank.as_deref(), Some("BANK 0"));
     assert_eq!(m.size_bytes, Some(8 << 30));
     assert_eq!(m.kind.as_deref(), Some("DDR4"));
     assert_eq!(m.speed_mts, Some(3200));

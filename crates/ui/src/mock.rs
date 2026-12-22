@@ -17,6 +17,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 pub fn inventory() -> Inventory {
     let dimm = |slot: &str| MemoryModule {
         slot: m(slot.to_owned()),
+        bank: Field::Absent,
         size_bytes: m(16 * GIB),
         kind: m("DDR5".to_owned()),
         speed_mts: m(6000),

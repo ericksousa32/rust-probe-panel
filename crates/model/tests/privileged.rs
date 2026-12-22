@@ -144,3 +144,18 @@ fn apply_reports_how_much_was_resolved() {
     rest.chassis_serial = Reading::Missing;
     assert_eq!(rest.apply(&mut inventory), Applied::Complete);
 }
+
+/// `bank` was added before the protocol was released, so it is still version 1;
+/// a report without it must keep loading, as must an inventory saved before.
+#[test]
+fn modules_without_a_bank_still_load() {
+    let json = serde_json::to_string(&report()).unwrap();
+    let old = json.replacen("\"bank\":null,", "", 1);
+    assert_ne!(old, json);
+    assert_eq!(
+        serde_json::from_str::<HelperReport>(&old).unwrap(),
+        report()
+    );
+    let module: model::inventory::MemoryModule = serde_json::from_str("{}").unwrap();
+    assert!(module.bank.is_absent());
+}

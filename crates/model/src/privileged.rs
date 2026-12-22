@@ -33,6 +33,7 @@ pub enum Reading<T> {
 #[serde(deny_unknown_fields)]
 pub struct ModuleReading {
     pub slot: Option<String>,
+    pub bank: Option<String>,
     pub size_bytes: Option<u64>,
     pub kind: Option<String>,
     pub speed_mts: Option<u32>,
@@ -96,7 +97,7 @@ impl HelperReport {
             return Err(Rejected::TooManyModules);
         }
         for m in modules {
-            for text in [&m.slot, &m.kind, &m.manufacturer, &m.part_number]
+            for text in [&m.slot, &m.bank, &m.kind, &m.manufacturer, &m.part_number]
                 .into_iter()
                 .flatten()
             {
@@ -194,6 +195,7 @@ fn module(reading: &ModuleReading, source: &DataSource) -> MemoryModule {
     }
     MemoryModule {
         slot: optional(&reading.slot, source),
+        bank: optional(&reading.bank, source),
         size_bytes: optional(&reading.size_bytes, source),
         kind: optional(&reading.kind, source),
         speed_mts: optional(&reading.speed_mts, source),

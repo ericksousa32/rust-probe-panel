@@ -72,6 +72,8 @@ pub struct MemoryInfo {
 #[serde(default)]
 pub struct MemoryModule {
     pub slot: Field<String>,
+    /// Bank locator, which tells apart slots that share a name.
+    pub bank: Field<String>,
     pub size_bytes: Field<u64>,
     /// Type (e.g. `DDR5`).
     pub kind: Field<String>,

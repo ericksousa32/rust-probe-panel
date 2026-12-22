@@ -126,6 +126,7 @@ pub fn memory_modules(mut table: &[u8]) -> Result<Vec<ModuleReading>, Malformed>
         }
         modules.push(ModuleReading {
             slot: device.string(0x10),
+            bank: device.string(0x11),
             size_bytes: size_bytes(&device, size),
             kind: device.byte(0x12).and_then(memory_type).map(str::to_owned),
             speed_mts: speed(&device, 0x15, 0x54),

@@ -1,7 +1,7 @@
 //! Turns the inventory into key/value rows (the "spec sheet").
 
 use crate::nav::Section;
-use model::inventory::{CacheKind, DisplayServer, StorageKind};
+use model::inventory::{CacheKind, DisplayServer, MemoryModule, StorageKind};
 use model::{DataSource, Field, Inventory, SourceKind};
 
 /// Rows that other screens look up, independently of their labels.
@@ -111,6 +111,21 @@ pub fn bytes(value: &u64) -> String {
     }
 }
 
+/// The slot name, with the bank (or the position) when another module has the
+/// same one.
+fn module_name(all: &[MemoryModule], i: usize, module: &MemoryModule) -> String {
+    let Some(slot) = module.slot.value() else {
+        return format!("Module {i}");
+    };
+    if all.iter().filter(|m| m.slot.value() == Some(slot)).count() < 2 {
+        return slot.clone();
+    }
+    match module.bank.value() {
+        Some(bank) => format!("{slot} ({bank})"),
+        None => format!("{slot} #{i}"),
+    }
+}
+
 fn yes_no(value: &bool) -> String {
     if *value { "yes" } else { "no" }.to_owned()
 }
@@ -207,10 +222,7 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             .id(Key::MemoryTotal);
         b.push(Section::Memory, "Swap", &mem.swap_total_bytes, bytes);
         for (i, module) in mem.modules.iter().enumerate() {
-            let slot = module
-                .slot
-                .value()
-                .map_or_else(|| format!("Module {i}"), String::clone);
+            let slot = module_name(&mem.modules, i, module);
             b.push(
                 Section::Memory,
                 format!("{slot} · Size"),
@@ -511,5 +523,40 @@ mod tests {
         let bios_date = entries.iter().find(|e| e.key == "BIOS · Date").unwrap();
         assert_eq!(bios_date.value, UNAVAILABLE);
         assert!(bios_date.source.is_none());
+    }
+}
+
+#[cfg(test)]
+mod module_names {
+    use super::*;
+
+    #[test]
+    fn repeated_slot_names_are_told_apart() {
+        let text = |t: &str| model::field(t.to_owned(), DataSource::mock());
+        let module = |slot: &str, bank: Field<String>| MemoryModule {
+            slot: text(slot),
+            bank,
+            ..Default::default()
+        };
+        let all = [
+            module("DIMM 0", text("CHANNEL A")),
+            module("DIMM 0", text("CHANNEL B")),
+            module("DIMM 1", text("CHANNEL A")),
+            module("DIMM 2", Field::Absent),
+            module("DIMM 2", Field::Absent),
+        ];
+        let names: Vec<_> = (0..all.len())
+            .map(|i| module_name(&all, i, &all[i]))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "DIMM 0 (CHANNEL A)",
+                "DIMM 0 (CHANNEL B)",
+                "DIMM 1",
+                "DIMM 2 #3",
+                "DIMM 2 #4"
+            ]
+        );
     }
 }
