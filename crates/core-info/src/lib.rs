@@ -1,7 +1,27 @@
 //! Static hardware and software inventory.
 //!
-//! Stage 1: interface only. The real providers (`/sys`, `/proc`, DMI) arrive
-//! in stage 2.
+//! Providers read `/sys`, `/proc` and a few well-known files without elevated
+//! privileges and without running commands. Data that needs root is reported
+//! as restricted rather than missing.
+
+mod board;
+mod cpu;
+mod gpu;
+mod memory;
+mod network;
+mod os;
+mod pci;
+mod storage;
+mod sysroot;
+
+pub use board::BoardProvider;
+pub use cpu::CpuProvider;
+pub use gpu::GpuProvider;
+pub use memory::MemoryProvider;
+pub use network::NetworkProvider;
+pub use os::{OsProvider, Session};
+pub use storage::StorageProvider;
+pub use sysroot::SysRoot;
 
 use model::Inventory;
 use std::path::PathBuf;
@@ -21,6 +41,23 @@ pub enum InventoryError {
     Parse { path: PathBuf, detail: String },
     #[error("not supported on this system: {0}")]
     Unsupported(String),
+}
+
+/// Error for a path relative to the system root.
+fn io_error(path: &str, source: std::io::Error) -> InventoryError {
+    let path = PathBuf::from("/").join(path);
+    if source.kind() == std::io::ErrorKind::PermissionDenied {
+        InventoryError::PermissionDenied { path }
+    } else {
+        InventoryError::Io { path, source }
+    }
+}
+
+fn parse_error(path: &str, detail: &str) -> InventoryError {
+    InventoryError::Parse {
+        path: PathBuf::from("/").join(path),
+        detail: detail.to_owned(),
+    }
 }
 
 /// Inventory section a provider fills in.
@@ -57,6 +94,19 @@ pub struct ProviderFailure {
     pub error: InventoryError,
 }
 
+/// Every provider, reading from `root` with the given session variables.
+pub fn providers(root: &SysRoot, session: Session) -> Vec<Box<dyn InventoryProvider>> {
+    vec![
+        Box::new(CpuProvider::new(root.clone())),
+        Box::new(MemoryProvider::new(root.clone())),
+        Box::new(BoardProvider::new(root.clone())),
+        Box::new(StorageProvider::new(root.clone())),
+        Box::new(GpuProvider::new(root.clone())),
+        Box::new(NetworkProvider::new(root.clone())),
+        Box::new(OsProvider::new(root.clone(), session)),
+    ]
+}
+
 /// Runs every provider in order; individual failures do not abort the
 /// collection and are returned along with the partial inventory.
 pub fn collect_all(providers: &[Box<dyn InventoryProvider>]) -> (Inventory, Vec<ProviderFailure>) {
@@ -72,6 +122,11 @@ pub fn collect_all(providers: &[Box<dyn InventoryProvider>]) -> (Inventory, Vec<
     }
     (inventory, failures)
 }
+
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod scenarios;
 
 #[cfg(test)]
 mod tests {

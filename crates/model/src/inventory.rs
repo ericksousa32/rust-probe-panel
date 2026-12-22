@@ -1,9 +1,9 @@
 //! Static hardware and software inventory.
 //!
-//! Every field that depends on an external source is a [`Field`]: `None`
-//! when the source does not exist, is not readable without privileges, or failed.
+//! Every field that depends on an external source is a [`Field`], which tells
+//! apart a missing value from one that needs elevated privileges.
 
-use crate::source::Field;
+use crate::source::{DataSource, Field};
 use serde::{Deserialize, Serialize};
 
 /// Complete hardware/software spec sheet of the machine.
@@ -27,6 +27,10 @@ pub struct CpuInfo {
     pub model_name: Field<String>,
     pub physical_cores: Field<u32>,
     pub logical_cores: Field<u32>,
+    /// Performance cores of a hybrid CPU; absent on uniform ones.
+    pub performance_cores: Field<u32>,
+    /// Efficiency cores of a hybrid CPU; absent on uniform ones.
+    pub efficiency_cores: Field<u32>,
     pub base_mhz: Field<f64>,
     pub max_mhz: Field<f64>,
     pub caches: Vec<CpuCache>,
@@ -59,6 +63,9 @@ pub struct MemoryInfo {
     pub swap_total_bytes: Field<u64>,
     /// Physical modules (usually via DMI; empty without privileges).
     pub modules: Vec<MemoryModule>,
+    /// Set when `modules` is empty because reading the source was denied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modules_restriction: Option<DataSource>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -86,6 +93,10 @@ pub struct BoardInfo {
     pub bios_vendor: Field<String>,
     pub bios_version: Field<String>,
     pub bios_date: Field<String>,
+    /// Serial numbers identify the machine: redact before sharing a report.
+    pub system_serial: Field<String>,
+    pub board_serial: Field<String>,
+    pub chassis_serial: Field<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +123,9 @@ pub struct StorageDevice {
     /// Negotiated PCIe/SATA link (e.g. `PCIe 4.0 x4`).
     #[serde(default)]
     pub link: Field<String>,
+    /// Controller the device hangs off (e.g. the SATA controller name).
+    #[serde(default)]
+    pub controller: Field<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -122,6 +136,8 @@ pub struct GpuInfo {
     pub driver: Field<String>,
     pub pci_slot: Field<String>,
     pub vram_bytes: Field<u64>,
+    /// PCIe link (e.g. `PCIe 4.0 x16`).
+    pub link: Field<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +151,8 @@ pub struct NetworkInterface {
     pub link_speed_mbps: Field<u32>,
     #[serde(default)]
     pub is_wireless: Field<bool>,
+    #[serde(default)]
+    pub model: Field<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,5 +171,10 @@ pub struct OsInfo {
     pub distro_version: Field<String>,
     pub init_system: Field<String>,
     pub display_server: Field<DisplayServer>,
+    /// Kernel graphics driver(s), with version for proprietary ones.
     pub graphics_driver: Field<String>,
+    /// Installed Mesa userspace version.
+    pub mesa_version: Field<String>,
+    /// Desktop environment (e.g. `KDE`).
+    pub desktop: Field<String>,
 }

@@ -1,24 +1,18 @@
 //! Instant search logic, kept apart from rendering so it can be tested
 //! without a display.
 
-use crate::nav::{NavGroup, Section};
+use crate::nav::{NavGroup, Section, TREE};
 use crate::sheet::Entry;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
-/// Normalizes text for comparison: lowercase and common Latin accents
-/// folded, so "cafe" also finds "Café".
+/// Normalizes text for comparison: lowercase, canonically decomposed (NFD)
+/// and without combining marks, so "cafe" finds "Café" however it is encoded.
 pub fn normalize(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            'ñ' => 'n',
-            other => other,
-        })
+        .nfd()
+        .filter(|&c| !is_combining_mark(c))
         .collect()
 }
 
@@ -108,14 +102,31 @@ pub fn filter_tree(tree: &[NavGroup], query: &Query, entries: &[Entry]) -> Vec<V
         .collect()
 }
 
-/// Items of a section to display. If the query matched the section name, all
-/// of them are shown; otherwise only the matching items.
+/// Section to show for the current search: the selected one while it is still
+/// in the filtered tree, otherwise the first one that is. The selection itself
+/// is left alone, so clearing the search returns to it.
+pub fn effective_section(groups: &[VisibleGroup], selected: Section) -> Option<Section> {
+    let mut visible = groups.iter().flat_map(|g| g.sections.iter().copied());
+    let first = visible.next()?;
+    Some(if first == selected || visible.any(|s| s == selected) {
+        selected
+    } else {
+        first
+    })
+}
+
+/// Items of a section to display. If the query matched the section or its
+/// group title, all of them are shown; otherwise only the matching items.
 pub fn visible_entries<'a>(
     query: &Query,
     section: Section,
     entries: &'a [Entry],
 ) -> Vec<&'a Entry> {
-    let show_all = query.is_empty() || query.matches_section_name(section);
+    let group_hit = TREE.iter().any(|group| {
+        group.sections.contains(&section)
+            && group.title.is_some_and(|title| query.matches_any(&[title]))
+    });
+    let show_all = query.is_empty() || group_hit || query.matches_section_name(section);
     entries
         .iter()
         .filter(|e| e.section == section && (show_all || query.matches_entry(e)))
@@ -125,7 +136,6 @@ pub fn visible_entries<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nav::TREE;
     use crate::{mock, sheet};
 
     fn entries() -> Vec<Entry> {
@@ -142,6 +152,15 @@ mod tests {
     #[test]
     fn normalize_folds_case_and_accents() {
         assert_eq!(normalize("Café CRÈME Ñandú Ação"), "cafe creme nandu acao");
+    }
+
+    #[test]
+    fn composed_and_decomposed_text_match() {
+        let composed = "Caf\u{e9}";
+        let decomposed = "Cafe\u{301}";
+        assert!(Query::new(composed).matches_any(&[decomposed]));
+        assert!(Query::new(decomposed).matches_any(&[composed]));
+        assert_eq!(normalize(decomposed), "cafe");
     }
 
     #[test]
@@ -200,6 +219,25 @@ mod tests {
             .count();
         let by_name = visible_entries(&Query::new("MEMORY"), Section::Memory, &entries);
         assert_eq!(by_name.len(), all_memory);
+    }
+
+    #[test]
+    fn hidden_selection_falls_back_to_first_visible_section() {
+        let effective = |query: &str, selected| {
+            let groups = filter_tree(TREE, &Query::new(query), &entries());
+            effective_section(&groups, selected)
+        };
+        assert_eq!(effective("ddr5", Section::Summary), Some(Section::Memory));
+        assert_eq!(effective("", Section::Gpu), Some(Section::Gpu));
+        assert_eq!(effective("tests", Section::Stress), Some(Section::Stress));
+        assert_eq!(effective("xyz-missing", Section::Cpu), None);
+    }
+
+    #[test]
+    fn group_title_match_keeps_the_rows() {
+        let entries = entries();
+        let rows = visible_entries(&Query::new("hardware"), Section::Memory, &entries);
+        assert!(!rows.is_empty());
     }
 
     #[test]

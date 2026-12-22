@@ -14,8 +14,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+core-info.workspace = true
 eframe.workspace = true
 model.workspace = true
+unicode-normalization.workspace = true
 
 [lints]
 workspace = true

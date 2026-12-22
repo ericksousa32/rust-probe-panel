@@ -2,12 +2,26 @@
 
 use crate::nav::Section;
 use model::inventory::{CacheKind, DisplayServer, StorageKind};
-use model::{Field, Inventory, SourceKind};
+use model::{DataSource, Field, Inventory, SourceKind};
+
+/// Rows that other screens look up, independently of their labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    CpuModel,
+    CpuCores,
+    CpuThreads,
+    MemoryTotal,
+    BoardModel,
+    GpuModel,
+    Distribution,
+    Kernel,
+}
 
 /// Spec sheet row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub section: Section,
+    pub id: Option<Key>,
     pub key: String,
     pub value: String,
     /// Human-readable origin; `None` when the value is unavailable.
@@ -15,6 +29,7 @@ pub struct Entry {
 }
 
 const UNAVAILABLE: &str = "unavailable";
+pub const RESTRICTED: &str = "Requires elevated privileges";
 
 struct Builder {
     entries: Vec<Entry>,
@@ -27,28 +42,34 @@ impl Builder {
         key: impl Into<String>,
         field: &Field<T>,
         fmt: impl Fn(&T) -> String,
-    ) {
+    ) -> &mut Self {
         let (value, source) = match field {
-            Some(sourced) => (
-                fmt(&sourced.value),
-                Some(source_label(
-                    sourced.source.kind,
-                    sourced.source.locator.as_deref(),
-                )),
-            ),
-            None => (UNAVAILABLE.to_owned(), None),
+            Field::Present(sourced) => (fmt(&sourced.value), Some(source_label(&sourced.source))),
+            Field::Restricted { restricted } => {
+                (RESTRICTED.to_owned(), Some(source_label(restricted)))
+            }
+            Field::Absent => (UNAVAILABLE.to_owned(), None),
         };
         self.entries.push(Entry {
             section,
+            id: None,
             key: key.into(),
             value,
             source,
         });
+        self
+    }
+
+    /// Identifies the row that was just pushed.
+    fn id(&mut self, id: Key) {
+        if let Some(entry) = self.entries.last_mut() {
+            entry.id = Some(id);
+        }
     }
 }
 
-fn source_label(kind: SourceKind, locator: Option<&str>) -> String {
-    let kind = match kind {
+fn source_label(source: &DataSource) -> String {
+    let kind = match source.kind {
         SourceKind::Sysfs => "sysfs",
         SourceKind::Procfs => "procfs",
         SourceKind::Hwmon => "hwmon",
@@ -56,9 +77,11 @@ fn source_label(kind: SourceKind, locator: Option<&str>) -> String {
         SourceKind::Ioctl => "ioctl",
         SourceKind::VendorLibrary => "vendor library",
         SourceKind::Command => "command",
+        SourceKind::File => "file",
+        SourceKind::Environment => "environment",
         SourceKind::Mock => "SAMPLE (mock)",
     };
-    match locator {
+    match &source.locator {
         Some(locator) => format!("{kind}: {locator}"),
         None => kind.to_owned(),
     }
@@ -115,19 +138,37 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             format!("{p}Model"),
             &cpu.model_name,
             String::clone,
-        );
+        )
+        .id(Key::CpuModel);
         b.push(
             Section::Cpu,
             format!("{p}Physical cores"),
             &cpu.physical_cores,
             number,
-        );
+        )
+        .id(Key::CpuCores);
         b.push(
             Section::Cpu,
             format!("{p}Logical threads"),
             &cpu.logical_cores,
             number,
-        );
+        )
+        .id(Key::CpuThreads);
+        // Only hybrid CPUs have these; skip the rows elsewhere.
+        if cpu.performance_cores.is_present() || cpu.efficiency_cores.is_present() {
+            b.push(
+                Section::Cpu,
+                format!("{p}Performance cores"),
+                &cpu.performance_cores,
+                number,
+            );
+            b.push(
+                Section::Cpu,
+                format!("{p}Efficiency cores"),
+                &cpu.efficiency_cores,
+                number,
+            );
+        }
         b.push(Section::Cpu, format!("{p}Base clock"), &cpu.base_mhz, mhz);
         b.push(Section::Cpu, format!("{p}Max clock"), &cpu.max_mhz, mhz);
         for cache in &cpu.caches {
@@ -138,6 +179,7 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             };
             b.entries.push(Entry {
                 section: Section::Cpu,
+                id: None,
                 key: format!("{p}Cache L{} ({kind})", cache.level),
                 value: format!("{} KiB × {}", cache.size_kib, cache.instances),
                 source: None,
@@ -161,13 +203,14 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
     }
 
     if let Some(mem) = &inv.memory {
-        b.push(Section::Memory, "Total", &mem.total_bytes, bytes);
+        b.push(Section::Memory, "Total", &mem.total_bytes, bytes)
+            .id(Key::MemoryTotal);
         b.push(Section::Memory, "Swap", &mem.swap_total_bytes, bytes);
         for (i, module) in mem.modules.iter().enumerate() {
             let slot = module
                 .slot
-                .as_ref()
-                .map_or_else(|| format!("Module {i}"), |s| s.value.clone());
+                .value()
+                .map_or_else(|| format!("Module {i}"), String::clone);
             b.push(
                 Section::Memory,
                 format!("{slot} · Size"),
@@ -201,6 +244,17 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
         }
     }
 
+    if let Some(source) = inv
+        .memory
+        .as_ref()
+        .and_then(|m| m.modules_restriction.as_ref())
+    {
+        let denied: Field<()> = Field::restricted(source.clone());
+        b.push(Section::Memory, "Modules (slots, speed)", &denied, |_| {
+            String::new()
+        });
+    }
+
     if let Some(board) = &inv.board {
         b.push(
             Section::Board,
@@ -225,7 +279,8 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             "Board model",
             &board.board_name,
             String::clone,
-        );
+        )
+        .id(Key::BoardModel);
         b.push(
             Section::Board,
             "BIOS · Vendor",
@@ -244,6 +299,24 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &board.bios_date,
             String::clone,
         );
+        b.push(
+            Section::Board,
+            "System serial",
+            &board.system_serial,
+            String::clone,
+        );
+        b.push(
+            Section::Board,
+            "Board serial",
+            &board.board_serial,
+            String::clone,
+        );
+        b.push(
+            Section::Board,
+            "Chassis serial",
+            &board.chassis_serial,
+            String::clone,
+        );
     }
 
     for disk in &inv.storage {
@@ -257,6 +330,7 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
         let n = &disk.name;
         b.entries.push(Entry {
             section: Section::Storage,
+            id: None,
             key: format!("{n} · Type"),
             value: kind.to_owned(),
             source: None,
@@ -285,6 +359,12 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &disk.link,
             String::clone,
         );
+        b.push(
+            Section::Storage,
+            format!("{n} · Controller"),
+            &disk.controller,
+            String::clone,
+        );
     }
 
     for (i, gpu) in inv.gpus.iter().enumerate() {
@@ -295,7 +375,8 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &gpu.vendor,
             String::clone,
         );
-        b.push(Section::Gpu, format!("{p}Model"), &gpu.model, String::clone);
+        b.push(Section::Gpu, format!("{p}Model"), &gpu.model, String::clone)
+            .id(Key::GpuModel);
         b.push(
             Section::Gpu,
             format!("{p}Driver"),
@@ -309,10 +390,17 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             String::clone,
         );
         b.push(Section::Gpu, format!("{p}VRAM"), &gpu.vram_bytes, bytes);
+        b.push(Section::Gpu, format!("{p}Link"), &gpu.link, String::clone);
     }
 
     for nic in &inv.network {
         let n = &nic.name;
+        b.push(
+            Section::Network,
+            format!("{n} · Model"),
+            &nic.model,
+            String::clone,
+        );
         b.push(
             Section::Network,
             format!("{n} · MAC"),
@@ -340,9 +428,11 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
     }
 
     if let Some(os) = &inv.os {
-        b.push(Section::Os, "Distribution", &os.distro_name, String::clone);
+        b.push(Section::Os, "Distribution", &os.distro_name, String::clone)
+            .id(Key::Distribution);
         b.push(Section::Os, "Version", &os.distro_version, String::clone);
-        b.push(Section::Os, "Kernel", &os.kernel_release, String::clone);
+        b.push(Section::Os, "Kernel", &os.kernel_release, String::clone)
+            .id(Key::Kernel);
         b.push(Section::Os, "Init", &os.init_system, String::clone);
         b.push(Section::Os, "Display server", &os.display_server, |d| {
             match d {
@@ -358,14 +448,44 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
             &os.graphics_driver,
             String::clone,
         );
+        b.push(Section::Os, "Mesa", &os.mesa_version, String::clone);
+        b.push(Section::Os, "Desktop", &os.desktop, String::clone);
     }
 
     b.entries
 }
 
+/// Value of the rows tagged `id`; several devices are joined.
+pub fn lookup(entries: &[Entry], id: Key) -> String {
+    let values: Vec<&str> = entries
+        .iter()
+        .filter(|e| e.id == Some(id))
+        .map(|e| e.value.as_str())
+        .collect();
+    if values.is_empty() {
+        UNAVAILABLE.to_owned()
+    } else {
+        values.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overview_values_are_found_by_key() {
+        let mut inventory = crate::mock::inventory();
+        inventory.gpus.push(inventory.gpus[0].clone());
+        let entries = inventory_entries(&inventory);
+        assert_eq!(lookup(&entries, Key::MemoryTotal), "32.0 GiB");
+        assert_eq!(lookup(&entries, Key::BoardModel), "EX-B650 (mock)");
+        assert_eq!(
+            lookup(&entries, Key::GpuModel),
+            "ExampleGPU 7700 (mock), ExampleGPU 7700 (mock)"
+        );
+        assert_eq!(lookup(&[], Key::Kernel), UNAVAILABLE);
+    }
 
     #[test]
     fn formats_bytes() {

@@ -20,6 +20,10 @@ pub enum SourceKind {
     VendorLibrary,
     /// Output of an external command (last resort).
     Command,
+    /// Other system files (e.g. `/etc/os-release`, library names).
+    File,
+    /// Session environment variables.
+    Environment,
     /// Sample data, never actually collected.
     Mock,
 }
@@ -71,10 +75,55 @@ impl<T> Sourced<T> {
     }
 }
 
-/// Inventory field: `None` when the source does not exist or could not be read.
-pub type Field<T> = Option<Sourced<T>>;
+/// Inventory field.
+///
+/// "Not there" and "not allowed to read it" are different answers: only the
+/// second one can be solved by elevating privileges.
+///
+/// JSON: a value is `{"value": .., "source": ..}`, an absent field is `null`
+/// and a restricted one is `{"restricted": <source that denied access>}`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Field<T> {
+    /// The value was read.
+    Present(Sourced<T>),
+    /// The source exists but reading it needs elevated privileges.
+    Restricted { restricted: DataSource },
+    /// No source, unsupported on this system, or unreadable content.
+    #[default]
+    Absent,
+}
+
+impl<T> Field<T> {
+    pub fn restricted(source: DataSource) -> Self {
+        Self::Restricted { restricted: source }
+    }
+
+    pub fn sourced(&self) -> Option<&Sourced<T>> {
+        match self {
+            Self::Present(sourced) => Some(sourced),
+            _ => None,
+        }
+    }
+
+    pub fn value(&self) -> Option<&T> {
+        self.sourced().map(|s| &s.value)
+    }
+
+    pub fn is_present(&self) -> bool {
+        matches!(self, Self::Present(_))
+    }
+
+    pub fn is_restricted(&self) -> bool {
+        matches!(self, Self::Restricted { .. })
+    }
+
+    pub fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+}
 
 /// Shorthand to build a populated [`Field`].
 pub fn field<T>(value: T, source: DataSource) -> Field<T> {
-    Some(Sourced::new(value, source))
+    Field::Present(Sourced::new(value, source))
 }
