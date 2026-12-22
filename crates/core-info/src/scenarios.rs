@@ -530,3 +530,12 @@ fn every_firmware_framebuffer_driver_is_ignored() {
     }
     assert!(f.collect().0.gpus.is_empty());
 }
+
+#[test]
+fn a_denied_wireless_probe_does_not_mean_wireless() {
+    let f = Fixture::new();
+    f.dir("sys/class/net/eth0/device");
+    let root = denied_root(&f, &["sys/class/net/eth0/wireless"]);
+    let (inventory, _) = collect_from(&root, Session::default());
+    assert!(inventory.network[0].is_wireless.is_absent());
+}

@@ -128,6 +128,11 @@ impl SysRoot {
         }
     }
 
+    /// Whether `path` is there; an error when the system does not let us know.
+    pub(crate) fn probe(&self, path: &str) -> io::Result<bool> {
+        self.locate(path)?.try_exists()
+    }
+
     /// Final component of a symlink target (e.g. the driver of a device).
     pub(crate) fn link_name(&self, path: &str) -> Option<String> {
         let target = fs::read_link(self.root.join(path)).ok()?;
