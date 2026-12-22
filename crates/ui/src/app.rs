@@ -10,6 +10,11 @@ use eframe::egui::{self, Color32, RichText};
 use model::privileged::has_restricted;
 use std::sync::Arc;
 
+// Button labels use only glyphs of the fonts built into egui.
+const CLOSE: &str = "×";
+const HIDE_MENU: &str = "Hide menu";
+const SHOW_MENU: &str = "Show menu";
+
 enum State {
     Loading(Loader),
     Ready,
@@ -96,7 +101,7 @@ impl ProbeApp {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .button("✕")
+                    .button(CLOSE)
                     .on_hover_text("Hide until the app restarts")
                     .clicked()
                 {
@@ -136,10 +141,14 @@ impl ProbeApp {
 
     fn alert_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let icon = if self.sidebar_open { "◀" } else { "☰" };
+            let label = if self.sidebar_open {
+                HIDE_MENU
+            } else {
+                SHOW_MENU
+            };
             if ui
-                .button(icon)
-                .on_hover_text("Show/hide navigation")
+                .button(label)
+                .on_hover_text("Show or hide navigation")
                 .clicked()
             {
                 self.sidebar_open = !self.sidebar_open;
@@ -473,6 +482,19 @@ mod tests {
         assert!(ask(&mut app, &report).contains("only part"));
         assert!(app.entries.iter().any(|e| e.value == "FIXTURE"));
         assert!(app.shows_permission_banner());
+    }
+
+    #[test]
+    fn interface_glyphs_exist_in_the_bundled_fonts() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        // Button labels plus the punctuation used in texts.
+        let text = [CLOSE, HIDE_MENU, SHOW_MENU, "…·—"].concat();
+        let font = egui::FontId::proportional(14.0);
+        for c in text.chars() {
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&font, c)), "{c:?}");
+        }
     }
 
     #[test]
