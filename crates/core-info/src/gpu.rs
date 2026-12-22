@@ -1,0 +1,107 @@
+//! Graphics adapters, found on the PCI bus even when no driver is bound.
+
+use crate::pci::{self, PciIds};
+use crate::sysroot::{SysRoot, parent, source};
+use crate::{InventoryError, InventoryProvider, InventorySection};
+use model::inventory::GpuInfo;
+use model::{Field, Inventory, field};
+
+const PCI: &str = "sys/bus/pci/devices";
+const DRM: &str = "sys/class/drm";
+
+/// Reads PCI display-class devices and non-PCI DRM cards.
+pub struct GpuProvider {
+    root: SysRoot,
+}
+
+impl GpuProvider {
+    pub fn new(root: SysRoot) -> Self {
+        Self { root }
+    }
+}
+
+/// AMD cards put their own PCIe switch in front of the GPU, and the GPU's own
+/// link is internal to the card. The slot link is the one of the outermost AMD
+/// bridge.
+fn slot_device(root: &SysRoot, dir: &str) -> String {
+    const AMD: &str = "0x1002";
+    let is_amd = |d: &str| root.text(&format!("{d}/vendor")).as_deref() == Some(AMD);
+    let Some(mut path) = root.resolve(dir) else {
+        return dir.to_owned();
+    };
+    while is_amd(&path) {
+        match parent(&path) {
+            Some(up) if is_amd(up) => path = up.to_owned(),
+            _ => break,
+        }
+    }
+    path
+}
+
+/// Device directories of every graphics adapter.
+pub(crate) fn adapters(root: &SysRoot) -> Vec<String> {
+    let mut dirs: Vec<String> = root
+        .list(PCI)
+        .unwrap_or_default()
+        .iter()
+        .map(|address| format!("{PCI}/{address}"))
+        // PCI base class 0x03: display controller.
+        .filter(|dir| {
+            root.text(&format!("{dir}/class"))
+                .is_some_and(|c| c.starts_with("0x03"))
+        })
+        .collect();
+    // SoC GPUs sit on the platform bus instead.
+    for card in root.list(DRM).unwrap_or_default() {
+        let is_card = card
+            .strip_prefix("card")
+            .is_some_and(|n| n.parse::<u32>().is_ok());
+        let dir = format!("{DRM}/{card}/device");
+        if is_card
+            && root
+                .resolve(&dir)
+                .is_some_and(|path| pci::ancestor(root, &path).is_none())
+        {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+impl InventoryProvider for GpuProvider {
+    fn name(&self) -> &str {
+        "gpu"
+    }
+
+    fn sections(&self) -> &[InventorySection] {
+        &[InventorySection::Gpu]
+    }
+
+    fn collect(&self, inventory: &mut Inventory) -> Result<(), InventoryError> {
+        let db = PciIds::load(&self.root);
+        for dir in adapters(&self.root) {
+            let address = dir.rsplit('/').next().filter(|n| pci::is_address(n));
+            // amdgpu publishes a marketing name; otherwise use pci.ids.
+            let mut model = self.root.string(&format!("{dir}/product_name"));
+            if model.is_absent() {
+                model = pci::device_name(&self.root, &db, &dir);
+            }
+            inventory.gpus.push(GpuInfo {
+                vendor: pci::vendor_name(&self.root, &db, &dir),
+                model,
+                driver: self
+                    .root
+                    .link_name(&format!("{dir}/driver"))
+                    .map_or(Field::Absent, |d| {
+                        field(d, source(&format!("{dir}/driver")))
+                    }),
+                pci_slot: address.map_or(Field::Absent, |a| field(a.to_owned(), source(&dir))),
+                vram_bytes: self
+                    .root
+                    .field(&format!("{dir}/mem_info_vram_total"), |t| t.parse().ok()),
+                link: pci::link(&self.root, &slot_device(&self.root, &dir)),
+            });
+        }
+        Ok(())
+    }
+}
