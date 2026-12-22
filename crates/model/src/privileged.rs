@@ -69,10 +69,18 @@ pub enum Rejected {
     Range,
 }
 
+/// Invisible characters that reorder the text around them.
+pub fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 fn check_text(text: &str) -> Result<(), Rejected> {
     let ok = !text.trim().is_empty()
         && text.chars().count() <= MAX_TEXT_CHARS
-        && !text.chars().any(char::is_control);
+        && !text.chars().any(|c| c.is_control() || is_bidi_control(c));
     ok.then_some(()).ok_or(Rejected::Text)
 }
 

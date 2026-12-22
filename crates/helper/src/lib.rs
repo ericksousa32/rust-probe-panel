@@ -5,6 +5,7 @@ pub mod smbios;
 
 use model::privileged::{
     HelperReport, MAX_OUTPUT_BYTES, MAX_TEXT_CHARS, ModuleReading, PROTOCOL_VERSION, Reading,
+    is_bidi_control,
 };
 use std::fs::File;
 use std::io::{self, Read};
@@ -58,7 +59,7 @@ fn read_bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
 fn clean(bytes: &[u8]) -> Option<String> {
     let text: String = String::from_utf8_lossy(bytes)
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|&c| !c.is_control() && !is_bidi_control(c))
         .collect();
     let text: String = text.trim().chars().take(MAX_TEXT_CHARS).collect();
     core_info::dmi_text(&text).filter(|t| !t.eq_ignore_ascii_case("unknown"))
@@ -77,5 +78,16 @@ fn modules(path: &Path) -> Reading<Vec<ModuleReading>> {
         Ok(table) => smbios::memory_modules(&table).map_or(Reading::Failed, Reading::Value),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Reading::Missing,
         Err(_) => Reading::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn firmware_text_loses_control_and_bidi_characters() {
+        let text = "\u{202e}EX\u{200f}-\u{2067}12\u{061c}34\u{2069}\n";
+        assert_eq!(clean(text.as_bytes()).as_deref(), Some("EX-1234"));
     }
 }

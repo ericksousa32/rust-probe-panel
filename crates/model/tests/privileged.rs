@@ -65,7 +65,17 @@ fn validation_rejects_versions_text_counts_and_ranges() {
     let mut r = report();
     r.protocol_version += 1;
     assert_eq!(r.validate(), Err(Rejected::Version));
-    for text in ["", "  ", "a\nb", "a\u{1b}[0m", &"x".repeat(129)] {
+    let long = "x".repeat(129);
+    let bad = [
+        "",
+        "  ",
+        "a\nb",
+        "a\u{1b}[0m",
+        "a\u{202e}b",
+        "\u{2066}a",
+        &long,
+    ];
+    for text in bad {
         let mut r = report();
         r.board_serial = Reading::Value(text.into());
         assert_eq!(r.validate(), Err(Rejected::Text));
