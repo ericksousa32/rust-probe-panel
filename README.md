@@ -56,8 +56,21 @@ The helper is not installed by default. The button stays disabled until it is.
 cargo build --release --locked -p helper
 
 # 2. Install as root (the script does not compile and does not call sudo)
-sudo packaging/install-helper.sh [path/to/rust-probe-helper]
+sudo packaging/install-helper.sh
 ```
+
+The script uses `target/release/rust-probe-helper` by default. To install a helper binary from another place, pass its path as an argument, for example `sudo packaging/install-helper.sh /tmp/out/rust-probe-helper`. Replace the example path with your own.
+
+### Building without cargo on the host (container)
+
+If you do not want Rust on your system, build in a container from the repository root. `:Z` relabels the mount for SELinux.
+
+```sh
+podman run --rm -v "$PWD:/src:Z" -w /src rust:1.96 \
+  cargo build --release --locked -p helper -p ui
+```
+
+The output is in `target/release/`. Start the app with `target/release/rust-probe-panel` (it needs a desktop session and the runtime libraries from [Run the app](#run-the-app)). Install the helper with `sudo packaging/install-helper.sh` as above. The `target/` folder is written by the container, so check its owner before reusing it on the host.
 
 The install script copies two files, and only these two:
 
@@ -82,7 +95,7 @@ It removes the two files above, and the `/usr/libexec/rust-probe-panel` folder o
 
 ### Requirements
 
-- `pkexec` (package `polkit` on Fedora, `policykit-1` on Ubuntu) at `/usr/bin/pkexec`.
+- `pkexec` (package `polkit` on Fedora and Ubuntu) at `/usr/bin/pkexec`, and the `polkitd` service it talks to (started by the system bus on demand).
 - A polkit authentication agent running in your desktop session, so the password dialog can appear. Most desktops start one automatically.
 
 ### Troubleshooting
@@ -90,7 +103,7 @@ It removes the two files above, and the `/usr/libexec/rust-probe-panel` folder o
 | What you see | Cause and fix |
 |--------------|---------------|
 | The button is disabled, with "The privileged helper is not installed." | Run `sudo packaging/install-helper.sh` (see [Installing](#installing)). |
-| The button is disabled, with "pkexec (polkit) is not installed on this system." | Install `polkit` (Fedora) or `policykit-1` (Ubuntu). |
+| The button is disabled, with "pkexec (polkit) is not installed on this system." | Install `polkit` (Fedora and Ubuntu). |
 | The button is disabled, with "The installed helper is not protected…" | The helper or one of its folders is not owned by root, or is writable by others. Reinstall with the script. |
 | "Permission was not granted…" under the banner | The password was not given or the dialog was closed, no polkit agent is running, or the helper could not start. Start the desktop's polkit agent, then try again. |
 | `install-helper.sh` says `/usr` is read-only | Your system mounts `/usr` read-only (immutable distros). The helper cannot be installed there with these scripts. |
