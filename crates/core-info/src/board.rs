@@ -22,6 +22,11 @@ const PLACEHOLDERS: [&str; 11] = [
     "o.e.m.",
 ];
 
+/// Trimmed firmware text; `None` when empty or a vendor placeholder.
+pub fn dmi_text(text: &str) -> Option<String> {
+    non_empty(text).filter(|t| !PLACEHOLDERS.contains(&t.to_ascii_lowercase().as_str()))
+}
+
 /// Reads `/sys/class/dmi/id`. Serial numbers there are root-only.
 pub struct BoardProvider {
     root: SysRoot,
@@ -33,9 +38,7 @@ impl BoardProvider {
     }
 
     fn attribute(&self, name: &str) -> Field<String> {
-        self.root.field(&format!("{DMI}/{name}"), |text| {
-            non_empty(text).filter(|t| !PLACEHOLDERS.contains(&t.to_ascii_lowercase().as_str()))
-        })
+        self.root.field(&format!("{DMI}/{name}"), dmi_text)
     }
 }
 

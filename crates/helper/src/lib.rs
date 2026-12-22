@@ -1,0 +1,65 @@
+//! What the privileged helper reads. Paths are fixed; the root is a parameter
+//! only so tests can use fixtures, and the binary always passes `/`.
+
+pub mod smbios;
+
+use model::privileged::{HelperReport, MAX_TEXT_CHARS, ModuleReading, PROTOCOL_VERSION, Reading};
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::Path;
+
+const DMI_ID: &str = "sys/class/dmi/id";
+const DMI_TABLE: &str = "sys/firmware/dmi/tables/DMI";
+/// Far above real SMBIOS tables, which take a few KiB.
+const MAX_TABLE_BYTES: usize = 1024 * 1024;
+const MAX_ATTRIBUTE_BYTES: usize = 4096;
+
+/// Reads the three serial numbers and the SMBIOS table under `root`.
+pub fn collect(root: &Path) -> HelperReport {
+    let serial = |name: &str| serial(&root.join(DMI_ID).join(name));
+    HelperReport {
+        protocol_version: PROTOCOL_VERSION,
+        system_serial: serial("product_serial"),
+        board_serial: serial("board_serial"),
+        chassis_serial: serial("chassis_serial"),
+        memory_modules: modules(&root.join(DMI_TABLE)),
+    }
+}
+
+/// At most `limit` bytes; a longer file is an error, not a truncated value.
+fn read_bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+/// Printable, bounded firmware text without vendor filler.
+fn clean(bytes: &[u8]) -> Option<String> {
+    let text: String = String::from_utf8_lossy(bytes)
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let text: String = text.trim().chars().take(MAX_TEXT_CHARS).collect();
+    core_info::dmi_text(&text).filter(|t| !t.eq_ignore_ascii_case("unknown"))
+}
+
+fn serial(path: &Path) -> Reading<String> {
+    match read_bounded(path, MAX_ATTRIBUTE_BYTES) {
+        Ok(bytes) => clean(&bytes).map_or(Reading::Missing, Reading::Value),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Reading::Missing,
+        Err(_) => Reading::Failed,
+    }
+}
+
+fn modules(path: &Path) -> Reading<Vec<ModuleReading>> {
+    match read_bounded(path, MAX_TABLE_BYTES) {
+        Ok(table) => smbios::memory_modules(&table).map_or(Reading::Failed, Reading::Value),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Reading::Missing,
+        Err(_) => Reading::Failed,
+    }
+}
