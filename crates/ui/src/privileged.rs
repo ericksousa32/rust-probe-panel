@@ -239,6 +239,8 @@ pub struct Request {
     executor: Arc<dyn Executor>,
     availability: Availability,
     state: State,
+    /// A new availability check in progress.
+    checking: Option<Receiver<Availability>>,
     /// The user closed the banner for this session.
     pub dismissed: bool,
 }
@@ -249,12 +251,51 @@ impl Request {
             availability: executor.availability(),
             executor,
             state: State::Idle,
+            checking: None,
             dismissed: false,
         }
     }
 
     pub fn availability(&self) -> Availability {
         self.availability
+    }
+
+    pub fn is_checking(&self) -> bool {
+        self.checking.is_some()
+    }
+
+    /// Looks for the helper again, off the render loop, e.g. after the user
+    /// installed it.
+    pub fn recheck(&mut self, wake: impl FnOnce() + Send + 'static) {
+        if self.is_waiting() || self.is_checking() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let executor = Arc::clone(&self.executor);
+        let spawned = thread::Builder::new()
+            .name("helper-check".into())
+            .spawn(move || {
+                let _ = tx.send(executor.availability());
+                wake();
+            });
+        if spawned.is_ok() {
+            self.checking = Some(rx);
+        }
+    }
+
+    fn poll_check(&mut self) {
+        let Some(rx) = &self.checking else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(availability) => {
+                self.availability = availability;
+                self.state = State::Idle;
+                self.checking = None;
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => self.checking = None,
+        }
     }
 
     pub fn is_waiting(&self) -> bool {
@@ -282,7 +323,7 @@ impl Request {
     /// Asks on a detached thread, so neither the window nor closing it waits
     /// for the dialog. Ignored while a request is pending.
     pub fn start(&mut self, wake: impl FnOnce() + Send + 'static) {
-        if self.is_waiting() || self.availability != Availability::Ready {
+        if self.is_waiting() || self.is_checking() || self.availability != Availability::Ready {
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -301,6 +342,7 @@ impl Request {
 
     /// Never blocks; returns the report once, when it arrives.
     pub fn poll(&mut self) -> Option<Box<HelperReport>> {
+        self.poll_check();
         let State::Waiting(rx) = &self.state else {
             return None;
         };
@@ -342,7 +384,7 @@ pub(crate) mod tests {
     pub(crate) struct Fake {
         replies: Mutex<Receiver<Result<Output, Failure>>>,
         pub(crate) runs: AtomicUsize,
-        available: Availability,
+        pub(crate) available: Mutex<Availability>,
     }
 
     pub(crate) fn fake(
@@ -352,14 +394,14 @@ pub(crate) mod tests {
         let fake = Fake {
             replies: Mutex::new(rx),
             runs: AtomicUsize::new(0),
-            available,
+            available: Mutex::new(available),
         };
         (Arc::new(fake), tx)
     }
 
     impl Executor for Fake {
         fn availability(&self) -> Availability {
-            self.available
+            *self.available.lock().unwrap()
         }
 
         fn run(&self) -> Result<Output, Failure> {
@@ -493,6 +535,21 @@ pub(crate) mod tests {
         let mut request = Request::new(fake);
         request.start(|| {});
         drop(request); // would hang if it joined the thread
+    }
+
+    #[test]
+    fn a_helper_installed_later_is_found_on_request() {
+        let (fake, _answer) = fake(Availability::NotInstalled);
+        let mut request = Request::new(fake.clone());
+        *fake.available.lock().unwrap() = Availability::Ready;
+        assert_eq!(request.availability(), Availability::NotInstalled);
+        request.recheck(|| {});
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while request.is_checking() {
+            assert!(Instant::now() < deadline);
+            request.poll();
+        }
+        assert_eq!(request.availability(), Availability::Ready);
     }
 
     #[test]

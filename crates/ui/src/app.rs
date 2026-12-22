@@ -4,7 +4,7 @@ use crate::filter::{self, Query};
 use crate::loader::{CollectorFailed, Loader, Snapshot};
 use crate::mock;
 use crate::nav::{Section, TREE};
-use crate::privileged::{Request, SampleExecutor, SystemExecutor};
+use crate::privileged::{Availability, Request, SampleExecutor, SystemExecutor};
 use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
 use model::privileged::has_restricted;
@@ -14,6 +14,7 @@ use std::sync::Arc;
 const CLOSE: &str = "×";
 const HIDE_MENU: &str = "Hide menu";
 const SHOW_MENU: &str = "Show menu";
+const CHECK_AGAIN: &str = "Check again";
 
 enum State {
     Loading(Loader),
@@ -109,8 +110,19 @@ impl ProbeApp {
                 }
                 let why_not = self.request.availability().explanation();
                 let waiting = self.request.is_waiting();
+                let checking = self.request.is_checking();
+                let unavailable = why_not
+                    .is_some_and(|_| self.request.availability() != Availability::SampleData);
+                if unavailable
+                    && ui
+                        .add_enabled(!checking, egui::Button::new(CHECK_AGAIN))
+                        .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.request.recheck(move || ctx.request_repaint());
+                }
                 let button = ui.add_enabled(
-                    why_not.is_none() && !waiting,
+                    why_not.is_none() && !waiting && !checking,
                     egui::Button::new("Read with administrator rights"),
                 );
                 if button.clicked() {
@@ -119,11 +131,13 @@ impl ProbeApp {
                 }
                 // The text takes what the buttons leave, and wraps.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    if waiting {
+                    if waiting || checking {
                         ui.spinner();
                     }
                     let text = if waiting {
                         "Waiting for authorization…"
+                    } else if checking {
+                        "Checking the helper…"
                     } else if let Some(problem) = self.request.problem() {
                         problem
                     } else {
@@ -372,7 +386,6 @@ impl eframe::App for ProbeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::privileged::Availability;
     use crate::privileged::tests::{exit, fake, success};
 
     /// Renders frames without a window until the collection is picked up.
@@ -490,7 +503,7 @@ mod tests {
         let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
         output.textures_delta.clear();
         // Button labels plus the punctuation used in texts.
-        let text = [CLOSE, HIDE_MENU, SHOW_MENU, "…·—"].concat();
+        let text = [CLOSE, HIDE_MENU, SHOW_MENU, CHECK_AGAIN, "…·—"].concat();
         let font = egui::FontId::proportional(14.0);
         for c in text.chars() {
             assert!(ctx.fonts_mut(|f| f.has_glyph(&font, c)), "{c:?}");
