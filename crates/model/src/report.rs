@@ -8,7 +8,12 @@ use serde::{Deserialize, Serialize};
 
 /// Current report schema version. Bump on every incompatible change to the
 /// serialized types.
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// - 1: stage 1.
+/// - 2: fields may be `restricted`; new source kinds `file` and
+///   `environment`. Version 1
+///   reports still load.
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {

@@ -2,7 +2,7 @@
 
 use crate::nav::Section;
 use model::inventory::{CacheKind, DisplayServer, StorageKind};
-use model::{Field, Inventory, SourceKind};
+use model::{DataSource, Field, Inventory, SourceKind};
 
 /// Spec sheet row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,7 @@ pub struct Entry {
 }
 
 const UNAVAILABLE: &str = "unavailable";
+pub const RESTRICTED: &str = "Requires elevated privileges";
 
 struct Builder {
     entries: Vec<Entry>,
@@ -29,14 +30,11 @@ impl Builder {
         fmt: impl Fn(&T) -> String,
     ) {
         let (value, source) = match field {
-            Some(sourced) => (
-                fmt(&sourced.value),
-                Some(source_label(
-                    sourced.source.kind,
-                    sourced.source.locator.as_deref(),
-                )),
-            ),
-            None => (UNAVAILABLE.to_owned(), None),
+            Field::Present(sourced) => (fmt(&sourced.value), Some(source_label(&sourced.source))),
+            Field::Restricted { restricted } => {
+                (RESTRICTED.to_owned(), Some(source_label(restricted)))
+            }
+            Field::Absent => (UNAVAILABLE.to_owned(), None),
         };
         self.entries.push(Entry {
             section,
@@ -47,8 +45,8 @@ impl Builder {
     }
 }
 
-fn source_label(kind: SourceKind, locator: Option<&str>) -> String {
-    let kind = match kind {
+fn source_label(source: &DataSource) -> String {
+    let kind = match source.kind {
         SourceKind::Sysfs => "sysfs",
         SourceKind::Procfs => "procfs",
         SourceKind::Hwmon => "hwmon",
@@ -56,9 +54,11 @@ fn source_label(kind: SourceKind, locator: Option<&str>) -> String {
         SourceKind::Ioctl => "ioctl",
         SourceKind::VendorLibrary => "vendor library",
         SourceKind::Command => "command",
+        SourceKind::File => "file",
+        SourceKind::Environment => "environment",
         SourceKind::Mock => "SAMPLE (mock)",
     };
-    match locator {
+    match &source.locator {
         Some(locator) => format!("{kind}: {locator}"),
         None => kind.to_owned(),
     }
@@ -166,8 +166,8 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
         for (i, module) in mem.modules.iter().enumerate() {
             let slot = module
                 .slot
-                .as_ref()
-                .map_or_else(|| format!("Module {i}"), |s| s.value.clone());
+                .value()
+                .map_or_else(|| format!("Module {i}"), String::clone);
             b.push(
                 Section::Memory,
                 format!("{slot} · Size"),
@@ -199,6 +199,17 @@ pub fn inventory_entries(inv: &Inventory) -> Vec<Entry> {
                 String::clone,
             );
         }
+    }
+
+    if let Some(source) = inv
+        .memory
+        .as_ref()
+        .and_then(|m| m.modules_restriction.as_ref())
+    {
+        let denied: Field<()> = Field::restricted(source.clone());
+        b.push(Section::Memory, "Modules (slots, speed)", &denied, |_| {
+            String::new()
+        });
     }
 
     if let Some(board) = &inv.board {

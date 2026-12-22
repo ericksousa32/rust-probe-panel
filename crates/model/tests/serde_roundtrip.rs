@@ -5,9 +5,9 @@ use model::inventory::{
     NetworkInterface, OsInfo, StorageDevice, StorageKind,
 };
 use model::{
-    DataSource, Inventory, MetricId, ParamValue, Report, SCHEMA_VERSION, Sample, SensorOrigin,
-    Severity, SourceKind, Statistics, TestEvent, TestKind, TestResult, TestStatus, Unit,
-    UnixMillis, field,
+    DataSource, Field, Inventory, MetricId, ParamValue, Report, SCHEMA_VERSION, Sample,
+    SensorOrigin, Severity, SourceKind, Statistics, TestEvent, TestKind, TestResult, TestStatus,
+    Unit, UnixMillis, field,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
@@ -31,7 +31,7 @@ fn full_inventory() -> Inventory {
             physical_cores: field(8, sysfs("/sys/devices/system/cpu")),
             logical_cores: field(16, sysfs("/sys/devices/system/cpu")),
             base_mhz: field(3800.5, sysfs("base_frequency")),
-            max_mhz: None,
+            max_mhz: Field::Absent,
             caches: vec![CpuCache {
                 level: 3,
                 kind: CacheKind::Unified,
@@ -42,12 +42,13 @@ fn full_inventory() -> Inventory {
                 vec!["avx2".into()],
                 DataSource::kind_only(SourceKind::Procfs),
             ),
-            governor: None,
-            energy_perf_preference: None,
+            governor: Field::Absent,
+            energy_perf_preference: Field::Absent,
         }],
         memory: Some(MemoryInfo {
             total_bytes: field(1 << 35, DataSource::kind_only(SourceKind::Procfs)),
-            swap_total_bytes: None,
+            swap_total_bytes: Field::Absent,
+            modules_restriction: None,
             modules: vec![MemoryModule {
                 slot: field("A2".into(), DataSource::kind_only(SourceKind::Dmi)),
                 speed_mts: field(6000, DataSource::kind_only(SourceKind::Dmi)),
@@ -61,18 +62,18 @@ fn full_inventory() -> Inventory {
         storage: vec![StorageDevice {
             name: "nvme0n1".into(),
             kind: StorageKind::Nvme,
-            model: None,
+            model: Field::Absent,
             capacity_bytes: field(1_000_000_000_000, sysfs("size")),
             rotational: field(false, sysfs("queue/rotational")),
-            link: None,
+            link: Field::Absent,
         }],
         gpus: vec![GpuInfo::default()],
         network: vec![NetworkInterface {
             name: "eth0".into(),
-            mac: None,
-            driver: None,
+            mac: Field::Absent,
+            driver: Field::Absent,
             link_speed_mbps: field(1000, sysfs("speed")),
-            is_wireless: None,
+            is_wireless: Field::Absent,
         }],
         os: Some(OsInfo {
             display_server: field(
@@ -179,7 +180,7 @@ fn missing_optional_fields_default() {
     assert!(report.inventory.is_none() && report.samples.is_empty() && report.tests.is_empty());
 
     let inv: Inventory = serde_json::from_str(r#"{"cpus":[{}]}"#).expect("empty cpu");
-    assert!(inv.cpus[0].model_name.is_none());
+    assert!(inv.cpus[0].model_name.is_absent());
 }
 
 #[test]
@@ -195,4 +196,27 @@ fn wire_format_is_stable() {
     let params = serde_json::to_value(&test_result(TestStatus::Passed).parameters).unwrap();
     assert_eq!(params["threads"], 16);
     assert_eq!(params["verify"], true);
+}
+
+#[test]
+fn field_states_have_distinct_wire_forms() {
+    let denied: Field<u32> = Field::restricted(sysfs("/sys/x"));
+    let json = serde_json::to_value(&denied).unwrap();
+    assert_eq!(json["restricted"]["locator"], "/sys/x");
+    roundtrip(&denied);
+    roundtrip(&Field::<u32>::Absent);
+    assert_eq!(
+        serde_json::to_string(&Field::<u32>::Absent).unwrap(),
+        "null"
+    );
+}
+
+#[test]
+fn version_1_fields_still_load() {
+    let json = r#"{"cpus":[{"logical_cores":{"value":4,"source":{"kind":"sysfs"}},
+        "governor":null}],"memory":{"modules":[]}}"#;
+    let inv: Inventory = serde_json::from_str(json).expect("version 1 inventory");
+    assert_eq!(inv.cpus[0].logical_cores.value(), Some(&4));
+    assert!(inv.cpus[0].governor.is_absent());
+    assert!(inv.memory.unwrap().modules_restriction.is_none());
 }

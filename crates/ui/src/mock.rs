@@ -5,9 +5,9 @@ use model::inventory::{
     BoardInfo, CacheKind, CpuCache, CpuInfo, DisplayServer, GpuInfo, MemoryInfo, MemoryModule,
     NetworkInterface, OsInfo, StorageDevice, StorageKind,
 };
-use model::{DataSource, Inventory, field};
+use model::{DataSource, Field, Inventory, field};
 
-fn m<T>(value: T) -> model::Field<T> {
+fn m<T>(value: T) -> Field<T> {
     field(value, DataSource::mock())
 }
 
@@ -54,12 +54,13 @@ pub fn inventory() -> Inventory {
             ],
             flags: m(vec!["sse4_2".into(), "avx2".into(), "avx512f".into()]),
             governor: m("powersave".to_owned()),
-            energy_perf_preference: None,
+            energy_perf_preference: Field::Absent,
         }],
         memory: Some(MemoryInfo {
             total_bytes: m(32 * GIB),
             swap_total_bytes: m(8 * GIB),
             modules: vec![dimm("DIMM A2"), dimm("DIMM B2")],
+            modules_restriction: None,
         }),
         board: Some(BoardInfo {
             system_vendor: m("Example Systems".to_owned()),
@@ -68,7 +69,7 @@ pub fn inventory() -> Inventory {
             board_name: m("EX-B650 (mock)".to_owned()),
             bios_vendor: m("Example BIOS".to_owned()),
             bios_version: m("1.23".to_owned()),
-            bios_date: None,
+            bios_date: Field::Absent,
         }),
         storage: vec![StorageDevice {
             name: "nvme0n1".to_owned(),

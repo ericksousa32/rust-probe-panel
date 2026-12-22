@@ -1,9 +1,9 @@
 //! Static hardware and software inventory.
 //!
-//! Every field that depends on an external source is a [`Field`]: `None`
-//! when the source does not exist, is not readable without privileges, or failed.
+//! Every field that depends on an external source is a [`Field`], which tells
+//! apart a missing value from one that needs elevated privileges.
 
-use crate::source::Field;
+use crate::source::{DataSource, Field};
 use serde::{Deserialize, Serialize};
 
 /// Complete hardware/software spec sheet of the machine.
@@ -59,6 +59,9 @@ pub struct MemoryInfo {
     pub swap_total_bytes: Field<u64>,
     /// Physical modules (usually via DMI; empty without privileges).
     pub modules: Vec<MemoryModule>,
+    /// Set when `modules` is empty because reading the source was denied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modules_restriction: Option<DataSource>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
