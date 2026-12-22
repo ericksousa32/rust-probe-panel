@@ -3,22 +3,16 @@
 
 use crate::nav::{NavGroup, Section};
 use crate::sheet::Entry;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
-/// Normalizes text for comparison: lowercase and common Latin accents
-/// folded, so "cafe" also finds "Café".
+/// Normalizes text for comparison: lowercase, canonically decomposed (NFD)
+/// and without combining marks, so "cafe" finds "Café" however it is encoded.
 pub fn normalize(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            'ñ' => 'n',
-            other => other,
-        })
+        .nfd()
+        .filter(|&c| !is_combining_mark(c))
         .collect()
 }
 
@@ -142,6 +136,15 @@ mod tests {
     #[test]
     fn normalize_folds_case_and_accents() {
         assert_eq!(normalize("Café CRÈME Ñandú Ação"), "cafe creme nandu acao");
+    }
+
+    #[test]
+    fn composed_and_decomposed_text_match() {
+        let composed = "Caf\u{e9}";
+        let decomposed = "Cafe\u{301}";
+        assert!(Query::new(composed).matches_any(&[decomposed]));
+        assert!(Query::new(decomposed).matches_any(&[composed]));
+        assert_eq!(normalize(decomposed), "cafe");
     }
 
     #[test]
