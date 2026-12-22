@@ -71,10 +71,12 @@ fn os_release_value(text: &str, key: &str) -> Option<String> {
         .lines()
         .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))?
         .trim();
-    let unquoted = ['"', '\'']
-        .iter()
-        .find_map(|&q| raw.strip_prefix(q)?.strip_suffix(q))
-        .unwrap_or(raw);
+    let quoted = |q: char| raw.strip_prefix(q)?.strip_suffix(q);
+    // Inside single quotes every character is literal, backslashes included.
+    if let Some(literal) = quoted('\'') {
+        return non_empty(literal);
+    }
+    let unquoted = quoted('"').unwrap_or(raw);
     let mut value = String::new();
     let mut chars = unquoted.chars();
     while let Some(c) = chars.next() {

@@ -495,3 +495,15 @@ fn short_dmi_placeholders_are_absent_only_as_whole_values() {
     assert_eq!(value(&board.board_name), "N/A-100");
     assert_eq!(value(&board.bios_version), "0.10");
 }
+
+#[test]
+fn os_release_backslashes_are_literal_inside_single_quotes() {
+    let f = Fixture::new();
+    f.write(
+        "etc/os-release",
+        "PRETTY_NAME='Example \\o/ Linux'\nVERSION_ID=\"1\\\"2\"\n",
+    );
+    let os = f.collect().0.os.expect("os section");
+    assert_eq!(value(&os.distro_name), "Example \\o/ Linux");
+    assert_eq!(value(&os.distro_version), "1\"2");
+}
