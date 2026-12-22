@@ -111,8 +111,8 @@ pub fn bytes(value: &u64) -> String {
     }
 }
 
-/// The slot name, with the bank (or the position) when another module has the
-/// same one.
+/// The slot name, with the bank when another module has the same slot, and a
+/// number when slot and bank both repeat.
 fn module_name(all: &[MemoryModule], i: usize, module: &MemoryModule) -> String {
     let Some(slot) = module.slot.value() else {
         return format!("Module {i}");
@@ -120,10 +120,16 @@ fn module_name(all: &[MemoryModule], i: usize, module: &MemoryModule) -> String 
     if all.iter().filter(|m| m.slot.value() == Some(slot)).count() < 2 {
         return slot.clone();
     }
-    match module.bank.value() {
+    let bank = module.bank.value();
+    let name = match bank {
         Some(bank) => format!("{slot} ({bank})"),
-        None => format!("{slot} #{i}"),
+        None => slot.clone(),
+    };
+    let twin = |m: &&MemoryModule| m.slot.value() == Some(slot) && m.bank.value() == bank;
+    if all.iter().filter(twin).count() < 2 {
+        return name;
     }
+    format!("{name} #{}", all[..=i].iter().filter(twin).count())
 }
 
 fn yes_no(value: &bool) -> String {
@@ -544,6 +550,8 @@ mod module_names {
             module("DIMM 1", text("CHANNEL A")),
             module("DIMM 2", Field::Absent),
             module("DIMM 2", Field::Absent),
+            module("DIMM 3", text("BANK 0")),
+            module("DIMM 3", text("BANK 0")),
         ];
         let names: Vec<_> = (0..all.len())
             .map(|i| module_name(&all, i, &all[i]))
@@ -554,8 +562,10 @@ mod module_names {
                 "DIMM 0 (CHANNEL A)",
                 "DIMM 0 (CHANNEL B)",
                 "DIMM 1",
-                "DIMM 2 #3",
-                "DIMM 2 #4"
+                "DIMM 2 #1",
+                "DIMM 2 #2",
+                "DIMM 3 (BANK 0) #1",
+                "DIMM 3 (BANK 0) #2"
             ]
         );
     }
