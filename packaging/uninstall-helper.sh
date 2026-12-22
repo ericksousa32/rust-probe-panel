@@ -4,6 +4,9 @@
 #
 #   sudo packaging/uninstall-helper.sh
 set -euo pipefail
+umask 022
+PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
 
 readonly LIBEXEC_DIR="/usr/libexec/rust-probe-panel"
 readonly HELPER_DEST="${LIBEXEC_DIR}/rust-probe-helper"
@@ -38,13 +41,16 @@ remove_file() {
   fi
 }
 
+# Check the folder before removing anything, so a refusal leaves no partial state.
+if [[ -L "${LIBEXEC_DIR}" ]]; then
+  die "refusing to touch symlink: ${LIBEXEC_DIR}"
+fi
+
 remove_file "${HELPER_DEST}"
 remove_file "${POLICY_DEST}"
 
 # rmdir only removes an empty directory; anything else is left in place.
-if [[ -L "${LIBEXEC_DIR}" ]]; then
-  die "refusing to touch symlink: ${LIBEXEC_DIR}"
-elif [[ -d "${LIBEXEC_DIR}" ]]; then
+if [[ -d "${LIBEXEC_DIR}" ]]; then
   if rmdir -- "${LIBEXEC_DIR}" 2>/dev/null; then
     echo "removed directory: ${LIBEXEC_DIR}"
   else
