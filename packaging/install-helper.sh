@@ -8,6 +8,9 @@
 # This script never compiles, never calls sudo, and downloads or installs no
 # packages. Re-running it is safe: the files are replaced with the same content.
 set -euo pipefail
+umask 022
+PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
 
 readonly LIBEXEC_DIR="/usr/libexec/rust-probe-panel"
 readonly HELPER_DEST="${LIBEXEC_DIR}/rust-probe-helper"
@@ -59,6 +62,11 @@ for path in /usr /usr/libexec /usr/share /usr/share/polkit-1 \
   [[ ! -L "${path}" ]] || die "refusing to install: ${path} is a symlink"
 done
 
+# The destination files must not be directories (install would fail halfway).
+for path in "${HELPER_DEST}" "${POLICY_DEST}"; do
+  [[ ! -d "${path}" ]] || die "refusing to install: ${path} is a directory"
+done
+
 cat <<EOF
 About to install:
   ${helper_src}
@@ -67,9 +75,19 @@ About to install:
     -> ${POLICY_DEST} (owner root:root, mode 0644)
 EOF
 
-install -d -o root -g root -m 0755 -- "${LIBEXEC_DIR}" "${POLICY_DIR}"
-install -o root -g root -m 0755 -- "${helper_src}" "${HELPER_DEST}"
+# Create only the folders that are missing. Existing system folders keep their
+# owner and mode. mkdir -m sets the mode exactly, regardless of umask.
+for dir in "${POLICY_DIR}" "${LIBEXEC_DIR}"; do
+  if [[ ! -e "${dir}" ]]; then
+    mkdir -p -- "${dir}"
+    chown root:root -- "${dir}"
+    chmod 0755 -- "${dir}"
+  fi
+done
+
+# Policy first: the action must exist before the helper can be authorized.
 install -o root -g root -m 0644 -- "${policy_src}" "${POLICY_DEST}"
+install -o root -g root -m 0755 -- "${helper_src}" "${HELPER_DEST}"
 
 # On SELinux systems, give the files the labels the policy expects.
 if [[ -e /sys/fs/selinux ]] && command -v restorecon >/dev/null 2>&1; then
