@@ -409,3 +409,15 @@ fn amd_gpu_reports_the_slot_link_not_the_internal_one() {
     assert_eq!(inv.gpus.len(), 1);
     assert_eq!(value(&inv.gpus[0].link), "PCIe 3.0 x16");
 }
+
+#[test]
+fn emmc_hardware_areas_are_not_disks() {
+    let f = Fixture::new();
+    for name in ["mmcblk0", "mmcblk0boot0", "mmcblk0boot1", "mmcblk0rpmb"] {
+        f.write(&format!("sys/class/block/{name}/size"), "8192")
+            .dir(&format!("sys/class/block/{name}/device"));
+    }
+    let (inventory, _) = f.collect();
+    let names: Vec<_> = inventory.storage.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["mmcblk0"]);
+}

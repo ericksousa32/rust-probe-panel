@@ -23,7 +23,11 @@ impl StorageProvider {
 
     fn device(&self, name: &str, db: &PciIds) -> Option<StorageDevice> {
         let dir = format!("{BLOCK}/{name}");
+        // eMMC boot and replay-protected areas are part of the chip, not disks.
+        let emmc_area =
+            name.starts_with("mmcblk") && (name.contains("boot") || name.ends_with("rpmb"));
         let skipped = SKIPPED.iter().any(|p| name.starts_with(p))
+            || emmc_area
             || self.root.exists(&format!("{dir}/partition"))
             // Per-path nodes of NVMe multipath.
             || self.root.text(&format!("{dir}/hidden")).as_deref() == Some("1")
