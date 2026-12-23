@@ -2,7 +2,7 @@
 
 use crate::reading::Reading;
 use crate::root::SysRoot;
-use crate::{Collector, TelemetryError, cpu, hwmon, memory};
+use crate::{Collector, TelemetryError, cpu, gpu, hwmon, memory, thermal};
 
 /// Reads every sensor available without privileges. A source that fails only
 /// loses its own readings.
@@ -34,7 +34,11 @@ impl Collector for SystemCollector {
         let mut out = Vec::new();
         self.cpu.collect(root, &mut out);
         memory::collect(root, &mut out);
+        let start = out.len();
         hwmon::collect(root, &mut out);
+        let from_hwmon = out[start..].to_vec();
+        gpu::collect(root, &mut out);
+        thermal::collect(root, &from_hwmon, &mut out);
         Ok(out)
     }
 }

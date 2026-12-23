@@ -6,6 +6,7 @@
 
 mod cpu;
 mod device;
+mod gpu;
 mod hwmon;
 mod memory;
 mod reading;
@@ -13,6 +14,7 @@ mod root;
 mod system;
 #[cfg(test)]
 mod tests;
+mod thermal;
 
 pub use reading::{Device, Kind, Reading, State};
 pub use root::SysRoot;

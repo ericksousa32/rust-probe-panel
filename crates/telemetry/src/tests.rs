@@ -241,6 +241,90 @@ fn memory_and_swap_in_use() {
     assert_eq!(readings[0].state, State::Invalid);
 }
 
+/// An amdgpu card with a hwmon chip on the same device.
+fn amd_card() -> (Fixture, String) {
+    let f = Fixture::new();
+    let device = "sys/devices/pci/0000:03:00.0";
+    let dir = f.chip(2, "amdgpu", "0000:03:00.0");
+    f.write(&format!("{dir}/freq1_input"), "500000000")
+        .write(&format!("{device}/vendor"), "0x1002")
+        .write(&format!("{device}/gpu_busy_percent"), "37")
+        .write(&format!("{device}/mem_info_vram_used"), "1048576")
+        .link("sys/class/drm/card1/device", device)
+        .link("sys/class/drm/card1-DP-1/device", device);
+    (f, device.to_owned())
+}
+
+#[test]
+fn amd_gpu_adds_usage_and_vram_to_its_hwmon_group() {
+    let (f, _) = amd_card();
+    let readings = f.poll();
+    assert_eq!(readings.len(), 3);
+    assert_eq!(find(&readings, "/busy").state, State::Value(37.0));
+    assert_eq!(
+        find(&readings, "/vram_used").state,
+        State::Value(1_048_576.0)
+    );
+    assert!(readings.iter().all(|r| r.device == readings[0].device));
+}
+
+#[test]
+fn a_suspended_gpu_is_not_read() {
+    let (f, device) = amd_card();
+    f.write(&format!("{device}/power/runtime_status"), "suspended");
+    let readings = f.poll();
+    assert_eq!(readings.len(), 3);
+    assert!(readings.iter().all(|r| r.state == State::Asleep));
+}
+
+#[test]
+fn intel_clock_is_read_once() {
+    let f = Fixture::new();
+    let device = "sys/devices/pci/0000:00:02.0";
+    f.write(&format!("{device}/vendor"), "0x8086")
+        .write("sys/class/drm/card0/gt_cur_freq_mhz", "300")
+        .write("sys/class/drm/card0/gt_act_freq_mhz", "350")
+        .link("sys/class/drm/card0/device", device);
+    let readings = f.poll();
+    assert_eq!(readings.len(), 1);
+    assert_eq!(readings[0].state, State::Value(350.0));
+    let dir = f.chip(0, "i915", "0000:00:02.0");
+    f.write(&format!("{dir}/freq1_input"), "350000000");
+    let readings = f.poll();
+    assert_eq!(readings.len(), 1);
+    assert!(readings[0].id.as_str().starts_with("hwmon/"));
+}
+
+#[test]
+fn thermal_zones_only_add_what_hwmon_lacks() {
+    let f = Fixture::new();
+    for (n, kind) in [
+        "acpitz",
+        "x86_pkg_temp",
+        "iwlwifi_1",
+        "INT3400 Thermal",
+        "pch",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dir = format!("sys/class/thermal/thermal_zone{n}");
+        f.write(&format!("{dir}/type"), kind)
+            .write(&format!("{dir}/temp"), "30000");
+    }
+    for (n, chip) in ["coretemp", "iwlwifi_1", "acpitz"].into_iter().enumerate() {
+        let dir = f.chip(n as u32, chip, &format!("0000:00:0{n}.0"));
+        f.write(&format!("{dir}/temp1_input"), "30000");
+    }
+    let zones: Vec<_> = f
+        .poll()
+        .into_iter()
+        .filter(|r| r.device.key == "thermal")
+        .map(|r| r.label)
+        .collect();
+    assert_eq!(zones, ["pch"]);
+}
+
 #[test]
 fn an_empty_system_has_no_sensors_and_a_missing_one_is_an_error() {
     let f = Fixture::new();
