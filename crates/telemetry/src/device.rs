@@ -15,7 +15,7 @@ pub(crate) fn stable_path(root: &SysRoot, class_dir: &str) -> String {
     strip_numbered(&path)
 }
 
-fn strip_numbered(path: &str) -> String {
+pub(crate) fn strip_numbered(path: &str) -> String {
     let mut parts: Vec<&str> = path.split('/').collect();
     while let [.., parent, last] = parts[..] {
         let numbered = last
@@ -51,47 +51,122 @@ pub(crate) fn device(path: &str, chip: &str) -> Device {
     }
 }
 
-/// Short digest of what a chip or zone says about itself, part of its identity
-/// whether or not it currently has a twin.
-pub(crate) fn fingerprint(parts: &[String]) -> String {
-    let mut hasher = DefaultHasher::new();
-    parts.hash(&mut hasher);
-    format!("{:08x}", hasher.finish() as u32)
+/// What one collection sees of a chip or zone.
+pub(crate) struct Sighting<F> {
+    /// Stable path of the device behind it; empty for thermal zones.
+    pub path: String,
+    /// Inode of its sysfs directory: the kernel object.
+    pub inode: u64,
+    /// Chip name or zone type; `None` when it cannot be read.
+    pub name: Option<String>,
+    /// What it says about itself; `None` when part of that cannot be read.
+    /// Only asked of objects not seen in the previous collection.
+    pub mark: F,
 }
 
-/// Keeps sensors apart that describe themselves identically.
-///
-/// Nothing stable tells such twins apart, so their keys also carry the inode of
-/// their sysfs directory. It lasts as long as the kernel object: renumbering or
-/// replugging starts a new history instead of continuing another sensor's. A
-/// key that has had twins stays that way, so a lone survivor never takes over
-/// the history recorded before its twin appeared.
-#[derive(Debug, Default)]
-pub(crate) struct Twins(HashSet<String>);
+/// Identity of one sighting.
+#[derive(Debug, Clone)]
+pub(crate) struct Identity {
+    pub key: String,
+    /// Last name that could be read.
+    pub name: Option<String>,
+}
 
-impl Twins {
-    /// One key for each `(base key, inode)` found in one collection.
-    pub(crate) fn keys(&mut self, found: &[(String, u64)]) -> Vec<String> {
+#[derive(Debug, Clone)]
+struct Known {
+    name: Option<String>,
+    base: String,
+}
+
+/// Identities decided once per kernel object, so that nothing read later (a
+/// failed read, a channel that comes or goes) changes them.
+///
+/// The base of a key is the name, path and fingerprint of the object. When
+/// that cannot be told completely, or two objects share it, the key also
+/// carries the inode: a renumbered or replugged sensor then starts a new
+/// history instead of continuing another one's. A base that has had twins
+/// stays that way, so a lone survivor never takes over what was recorded
+/// before its twin appeared.
+#[derive(Debug, Default)]
+pub(crate) struct Identities {
+    /// Only objects of the latest collection, so hotplug does not pile up.
+    known: HashMap<(String, u64), Known>,
+    twins: HashSet<String>,
+}
+
+impl Identities {
+    #[cfg(test)]
+    pub(crate) fn cached(&self) -> usize {
+        self.known.len()
+    }
+
+    /// One identity for each sighting of one collection.
+    pub(crate) fn update<F>(&mut self, found: Vec<Sighting<F>>) -> Vec<Identity>
+    where
+        F: FnOnce() -> Option<String>,
+    {
+        let mut next = HashMap::new();
+        let mut current = Vec::new();
+        for sighting in found {
+            let id = (sighting.path, sighting.inode);
+            let known = self.known.remove(&id).filter(|k| {
+                // Another readable name means the inode was reused.
+                k.name.is_none() || sighting.name.is_none() || k.name == sighting.name
+            });
+            let known = match known {
+                Some(mut known) => {
+                    known.name = sighting.name.or(known.name);
+                    known
+                }
+                None => {
+                    let (path, inode) = &id;
+                    let base = match (&sighting.name, (sighting.mark)()) {
+                        (Some(name), Some(mark)) => {
+                            format!("{name}@{path}~{}", fingerprint(&mark))
+                        }
+                        (name, _) => {
+                            let name = name.as_deref().unwrap_or("unknown");
+                            format!("{name}@{path}+{inode}")
+                        }
+                    };
+                    Known {
+                        name: sighting.name,
+                        base,
+                    }
+                }
+            };
+            current.push((id.1, known.clone()));
+            next.insert(id, known);
+        }
+        self.known = next;
         let mut count: HashMap<&str, u32> = HashMap::new();
-        for (base, _) in found {
-            *count.entry(base).or_default() += 1;
+        for (_, known) in &current {
+            *count.entry(&known.base).or_default() += 1;
         }
         for (base, n) in count {
             if n > 1 {
-                self.0.insert(base.to_owned());
+                self.twins.insert(base.to_owned());
             }
         }
-        found
-            .iter()
-            .map(|(base, inode)| {
-                if self.0.contains(base) {
+        current
+            .into_iter()
+            .map(|(inode, Known { name, base })| {
+                let key = if self.twins.contains(&base) {
                     format!("{base}+{inode}")
                 } else {
-                    base.clone()
-                }
+                    base
+                };
+                Identity { key, name }
             })
             .collect()
     }
+}
+
+/// Short digest, to keep identities readable.
+fn fingerprint(text: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    format!("{:08x}", hasher.finish() as u32)
 }
 
 /// A suspended GPU would be woken up (and drain power) by reading it.

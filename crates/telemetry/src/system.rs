@@ -1,6 +1,6 @@
 //! All real collectors as one.
 
-use crate::device::Twins;
+use crate::device::Identities;
 use crate::reading::Reading;
 use crate::root::SysRoot;
 use crate::{Collector, TelemetryError, cpu, gpu, hwmon, memory, thermal};
@@ -11,7 +11,8 @@ use crate::{Collector, TelemetryError, cpu, gpu, hwmon, memory, thermal};
 pub struct SystemCollector {
     root: SysRoot,
     cpu: cpu::Cpu,
-    twins: Twins,
+    chips: Identities,
+    zones: Identities,
 }
 
 impl SystemCollector {
@@ -19,8 +20,17 @@ impl SystemCollector {
         Self {
             root,
             cpu: cpu::Cpu::default(),
-            twins: Twins::default(),
+            chips: Identities::default(),
+            zones: Identities::default(),
         }
+    }
+}
+
+#[cfg(test)]
+impl SystemCollector {
+    /// Identities kept for the chips and zones.
+    pub(crate) fn cached(&self) -> usize {
+        self.chips.cached() + self.zones.cached()
     }
 }
 
@@ -38,10 +48,10 @@ impl Collector for SystemCollector {
         self.cpu.collect(root, &mut out);
         memory::collect(root, &mut out);
         let start = out.len();
-        hwmon::collect(root, &mut self.twins, &mut out);
+        hwmon::collect(root, &mut self.chips, &mut out);
         let from_hwmon = out[start..].to_vec();
         gpu::collect(root, &mut out);
-        thermal::collect(root, &from_hwmon, &mut self.twins, &mut out);
+        thermal::collect(root, &from_hwmon, &mut self.zones, &mut out);
         Ok(out)
     }
 }

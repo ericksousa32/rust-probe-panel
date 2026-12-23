@@ -1,6 +1,6 @@
 //! `/sys/class/thermal` zones that no hwmon chip already covers.
 
-use crate::device::{Twins, fingerprint};
+use crate::device::{Identities, Sighting};
 use crate::reading::{Device, Kind, Reading};
 use crate::root::{SysRoot, origin};
 use model::{MetricId, SourceKind};
@@ -17,25 +17,24 @@ fn normalized(name: &str) -> String {
     }
 }
 
-/// Fingerprint of the device behind a zone, if any, and its kinds of trip
-/// points. Trip temperatures are left out: firmware may change them.
-fn mark(root: &SysRoot, dir: &str) -> String {
-    let device = root.resolve(&format!("{dir}/device"));
-    let mut parts = vec![device.unwrap_or_default()];
+/// The device behind a zone, if any, and its kinds of trip points. Trip
+/// temperatures are left out: firmware may change them.
+fn mark(root: &SysRoot, dir: &str) -> Option<String> {
+    let mut mark = root.resolve(&format!("{dir}/device")).unwrap_or_default();
     for file in root.list(dir) {
         if file.starts_with("trip_point_") && file.ends_with("_type") {
-            let trip = root.name(&format!("{dir}/{file}")).unwrap_or_default();
-            parts.push(format!("{file}={trip}"));
+            let trip = root.optional(&format!("{dir}/{file}"))?;
+            mark += &format!("\n{file}={trip}");
         }
     }
-    fingerprint(&parts)
+    Some(mark)
 }
 
 /// `hwmon` holds the readings collected from hwmon.
 pub(crate) fn collect(
     root: &SysRoot,
     hwmon: &[Reading],
-    twins: &mut Twins,
+    ids: &mut Identities,
     out: &mut Vec<Reading>,
 ) {
     let chips: Vec<String> = hwmon
@@ -43,14 +42,31 @@ pub(crate) fn collect(
         .filter_map(|r| r.origin.chip.as_deref().map(normalized))
         .collect();
     let has = |chip: &str| chips.iter().any(|c| c == chip);
-    let mut zones = Vec::new();
+    let mut dirs = Vec::new();
     let mut found = Vec::new();
     for zone in root.list(CLASS) {
         if !zone.starts_with("thermal_zone") {
             continue;
         }
         let dir = format!("{CLASS}/{zone}");
-        let Some(kind) = root.name(&format!("{dir}/type")) else {
+        let Some(inode) = root.inode(&dir) else {
+            continue;
+        };
+        found.push(Sighting {
+            path: String::new(),
+            inode,
+            name: root.name(&format!("{dir}/type")),
+            mark: {
+                let dir = dir.clone();
+                move || mark(root, &dir)
+            },
+        });
+        dirs.push(dir);
+    }
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    for (dir, id) in dirs.into_iter().zip(ids.update(found)) {
+        // A zone whose type was never readable has nothing to be shown as.
+        let Some(kind) = id.name else {
             continue;
         };
         let covered = has(&normalized(&kind))
@@ -61,11 +77,6 @@ pub(crate) fn collect(
         if covered {
             continue;
         }
-        found.push((format!("{kind}~{}", mark(root, &dir)), root.inode(&dir)));
-        zones.push((dir, kind));
-    }
-    let mut seen: HashMap<String, u32> = HashMap::new();
-    for ((dir, kind), key) in zones.into_iter().zip(twins.keys(&found)) {
         let count = seen.entry(kind.clone()).or_default();
         *count += 1;
         let path = format!("{dir}/temp");
@@ -78,7 +89,7 @@ pub(crate) fn collect(
             kind.clone()
         };
         out.push(Reading {
-            id: MetricId::new(format!("thermal/{key}")),
+            id: MetricId::new(format!("thermal/{}", id.key)),
             device: Device {
                 key: "thermal".into(),
                 title: "Thermal zones".into(),

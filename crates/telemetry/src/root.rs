@@ -92,9 +92,19 @@ impl SysRoot {
         self.root.join(path).exists()
     }
 
-    /// Inode of `path`, following symlinks; 0 if it just went away.
-    pub(crate) fn inode(&self, path: &str) -> u64 {
-        fs::metadata(self.root.join(path)).map_or(0, |m| m.ino())
+    /// Inode of `path`, following symlinks; `None` if it just went away.
+    pub(crate) fn inode(&self, path: &str) -> Option<u64> {
+        fs::metadata(self.root.join(path)).ok().map(|m| m.ino())
+    }
+
+    /// Content of an attribute that may not be there: empty when absent,
+    /// `None` when it cannot be read.
+    pub(crate) fn optional(&self, path: &str) -> Option<String> {
+        match self.read(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(String::new()),
+            Err(_) => None,
+        }
     }
 
     /// Follows symlinks and returns the path relative to the root.

@@ -1,7 +1,7 @@
 //! `/sys/class/hwmon`: temperatures, fans, voltages, currents, power and
 //! frequencies.
 
-use crate::device::{Twins, device, fingerprint, is_suspended, stable_path};
+use crate::device::{Identities, Sighting, device, is_suspended, stable_path};
 use crate::reading::{Kind, Reading, State};
 use crate::root::{SysRoot, number, origin};
 use model::{MetricId, SourceKind};
@@ -20,22 +20,30 @@ const CHANNELS: [(&str, Kind, f64, &str); 6] = [
     ("freq", Kind::Frequency, 1e6, "Frequency"),
 ];
 
-pub(crate) fn collect(root: &SysRoot, twins: &mut Twins, out: &mut Vec<Reading>) {
+pub(crate) fn collect(root: &SysRoot, ids: &mut Identities, out: &mut Vec<Reading>) {
     let mut chips = Vec::new();
     let mut found = Vec::new();
     for entry in root.list(CLASS) {
         let dir = format!("{CLASS}/{entry}");
-        let chip = root
-            .name(&format!("{dir}/name"))
-            .unwrap_or_else(|| "unknown".into());
+        let Some(inode) = root.inode(&dir) else {
+            continue;
+        };
         let path = stable_path(root, &dir);
         let channels = channels(root, &dir);
-        let mark = mark(root, &dir, &channels);
-        found.push((format!("{chip}@{path}~{mark}"), root.inode(&dir)));
-        chips.push((dir, chip, path, channels));
+        found.push(Sighting {
+            path: path.clone(),
+            inode,
+            name: root.name(&format!("{dir}/name")),
+            mark: {
+                let (dir, channels) = (dir.clone(), channels.clone());
+                move || mark(root, &dir, &channels)
+            },
+        });
+        chips.push((dir, path, channels));
     }
-    for ((dir, chip, path, channels), key) in chips.into_iter().zip(twins.keys(&found)) {
-        chip_readings(root, &dir, &chip, &path, &key, channels, out);
+    for ((dir, path, channels), id) in chips.into_iter().zip(ids.update(found)) {
+        let chip = id.name.as_deref().unwrap_or("unknown");
+        chip_readings(root, &dir, chip, &path, &id.key, channels, out);
     }
 }
 
@@ -55,17 +63,15 @@ fn channels(root: &SysRoot, dir: &str) -> Channels {
     files
 }
 
-/// Fingerprint of the channels of a chip and their labels.
-fn mark(root: &SysRoot, dir: &str, channels: &Channels) -> String {
-    let parts: Vec<String> = channels
-        .keys()
-        .map(|&(table, index)| {
-            let prefix = CHANNELS[table].0;
-            let label = root.name(&format!("{dir}/{prefix}{index}_label"));
-            format!("{prefix}{index}={}", label.unwrap_or_default())
-        })
-        .collect();
-    fingerprint(&parts)
+/// The channels of a chip and their labels.
+fn mark(root: &SysRoot, dir: &str, channels: &Channels) -> Option<String> {
+    let mut mark = String::new();
+    for &(table, index) in channels.keys() {
+        let prefix = CHANNELS[table].0;
+        let label = root.optional(&format!("{dir}/{prefix}{index}_label"))?;
+        mark += &format!("{prefix}{index}={label}\n");
+    }
+    Some(mark)
 }
 
 /// Channel table index and number of `temp2_input`, `power1_average`...

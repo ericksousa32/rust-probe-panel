@@ -303,6 +303,119 @@ fn a_survivor_does_not_take_over_what_was_recorded_before_its_twin() {
     }
 }
 
+/// Makes reading `file` fail, as a broken attribute does; `None` mends it.
+fn set_attribute(f: &Fixture, file: &str, content: Option<&str>) {
+    let path = f.0.join(file);
+    if path.is_dir() {
+        fs::remove_dir_all(&path).unwrap();
+    }
+    match content {
+        Some(content) => {
+            f.write(file, content);
+        }
+        None => {
+            let _ = fs::remove_file(&path);
+            fs::create_dir_all(path).unwrap();
+        }
+    }
+}
+
+fn ids(readings: &[Reading]) -> Vec<String> {
+    readings.iter().map(|r| r.id.0.clone()).collect()
+}
+
+#[test]
+fn a_chip_keeps_its_ids_when_channels_and_reads_come_and_go() {
+    let f = Fixture::new();
+    let dir = f.chip(0, "coretemp", "0000:00:01.0");
+    f.write(&format!("{dir}/temp1_input"), "30000")
+        .write(&format!("{dir}/temp1_label"), "Package")
+        .write(&format!("{dir}/temp2_input"), "31000");
+    let mut collector = SystemCollector::new(f.root());
+    let first = ids(&collector.poll().unwrap());
+    let mut same = |expected: &[String]| {
+        assert_eq!(ids(&collector.poll().unwrap()), expected);
+    };
+    set_attribute(&f, &format!("{dir}/temp1_label"), None);
+    same(&first);
+    set_attribute(&f, &format!("{dir}/name"), None);
+    same(&first);
+    set_attribute(&f, &format!("{dir}/name"), Some("coretemp"));
+    set_attribute(&f, &format!("{dir}/temp1_label"), Some("Package"));
+    // A core goes offline, and then one more than at the start comes up.
+    f.remove(&format!("{dir}/temp2_input"));
+    same(&first[..1]);
+    f.write(&format!("{dir}/temp2_input"), "31000")
+        .write(&format!("{dir}/temp3_input"), "32000");
+    let grown = ids(&collector.poll().unwrap());
+    assert_eq!(grown[..2], first[..]);
+}
+
+#[test]
+fn reads_that_fail_from_the_start_do_not_change_ids_later() {
+    for broken in ["name", "temp1_label"] {
+        let f = Fixture::new();
+        let dir = f.chip(0, "board", "0000:00:01.0");
+        f.write(&format!("{dir}/temp1_input"), "30000");
+        set_attribute(&f, &format!("{dir}/{broken}"), None);
+        let mut collector = SystemCollector::new(f.root());
+        let first = ids(&collector.poll().unwrap());
+        set_attribute(&f, &format!("{dir}/{broken}"), Some("board"));
+        assert_eq!(ids(&collector.poll().unwrap()), first, "{broken}");
+    }
+    let f = Fixture::new();
+    let dir = "sys/class/thermal/thermal_zone0";
+    f.write(&format!("{dir}/type"), "pch")
+        .write(&format!("{dir}/temp"), "30000");
+    set_attribute(&f, &format!("{dir}/trip_point_0_type"), None);
+    let mut collector = SystemCollector::new(f.root());
+    let first = ids(&collector.poll().unwrap());
+    set_attribute(&f, &format!("{dir}/trip_point_0_type"), Some("passive"));
+    assert_eq!(ids(&collector.poll().unwrap()), first);
+    set_attribute(&f, &format!("{dir}/type"), None);
+    assert_eq!(ids(&collector.poll().unwrap()), first);
+}
+
+#[test]
+fn a_twin_that_returns_unreadable_starts_a_new_history() {
+    for class in [Pair::HWMON, Pair::THERMAL] {
+        let mut pair = Pair::new(class);
+        pair.add(0, "critical", 10_000);
+        pair.add(1, "passive", 20_000);
+        pair.sample();
+        pair.rename("1", "-gone");
+        pair.sample();
+        pair.add(1, "passive", 30_000);
+        let mark = if class == Pair::HWMON {
+            "temp1_label"
+        } else {
+            "trip_point_0_type"
+        };
+        set_attribute(&pair.f, &format!("{class}1/{mark}"), None);
+        pair.sample();
+        let (present, gone) = pair.ranges();
+        assert_eq!(present, [(10, 10), (30, 30)], "{class}");
+        assert_eq!(gone, [(20, 20)], "{class}");
+    }
+}
+
+#[test]
+fn repeated_hotplug_does_not_grow_the_identity_cache() {
+    for class in [Pair::HWMON, Pair::THERMAL] {
+        let mut pair = Pair::new(class);
+        pair.add(0, "same", 10_000);
+        for n in 0..20 {
+            pair.add(1, "same", 20_000);
+            pair.sample();
+            assert_eq!(pair.collector.cached(), 2, "{class}");
+            // Parked, not deleted, so every return is a new kernel object.
+            pair.rename("1", &format!("-gone{n}"));
+            pair.sample();
+            assert_eq!(pair.collector.cached(), 1, "{class}");
+        }
+    }
+}
+
 #[test]
 fn a_bad_sensor_does_not_affect_the_others() {
     let f = Fixture::new();
@@ -540,6 +653,29 @@ fn the_metric_limit_only_evicts_sensors_that_are_gone() {
     assert_eq!(ids(&history), ["a", "b"]);
     history.record(vec![named("b"), named("c")], Duration::from_secs(1));
     assert_eq!(ids(&history), ["b", "c"]);
+}
+
+/// Identities on the machine running the tests. Prints counts only.
+#[test]
+#[ignore = "reads this machine"]
+fn ids_are_stable_on_this_machine() {
+    let mut collector = SystemCollector::new(SysRoot::system());
+    let mut first = ids(&collector.poll().unwrap());
+    first.sort();
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(500));
+        let mut now = ids(&collector.poll().unwrap());
+        now.sort();
+        assert!(now == first, "ids changed between collections");
+    }
+    let mut unique = first.clone();
+    unique.dedup();
+    let with_inode = first.iter().filter(|id| id.contains('+')).count();
+    println!(
+        "IDS total={} unique={} with_inode={with_inode} polls=31",
+        first.len(),
+        unique.len()
+    );
 }
 
 /// Cost of one cycle on the machine running the tests. Prints counts and times
