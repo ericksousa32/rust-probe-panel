@@ -1,12 +1,31 @@
 //! Telemetry engine.
 //!
-//! Stage 1: collector trait and the generic polling worker, which runs on its
-//! own thread and delivers samples over a channel so the UI never blocks on a
-//! sensor read. The real collectors (`hwmon`, `/proc`...) and the ring buffer
-//! arrive in stage 3.
+//! Collectors read sensors into [`Reading`]s; a worker thread polls them and
+//! hands each result to a channel or a callback, so the UI never blocks on a
+//! sensor read. [`History`] keeps a bounded record of every metric.
+
+mod cpu;
+mod demo;
+mod device;
+mod gpu;
+mod history;
+mod hwmon;
+mod memory;
+mod reading;
+mod root;
+mod system;
+#[cfg(test)]
+mod tests;
+mod thermal;
+
+pub use demo::DemoCollector;
+pub use history::{CAPACITY, HISTORY_SPAN, History, MAX_METRICS, Point, SAMPLE_INTERVAL, Series};
+pub use reading::{Device, Kind, Reading, State};
+pub use root::SysRoot;
+pub use system::SystemCollector;
 
 use crossbeam_channel::{SendTimeoutError, Sender};
-use model::{CancelToken, Sample};
+use model::CancelToken;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -37,13 +56,14 @@ pub trait Collector: Send + 'static {
     fn name(&self) -> &str;
 
     /// Reads the sensors once. Must be fast and must not block for long.
-    fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError>;
+    fn poll(&mut self) -> Result<Vec<Reading>, TelemetryError>;
 }
 
 /// Message sent by the telemetry worker.
 #[derive(Debug)]
 pub enum TelemetryEvent {
-    Samples(Vec<Sample>),
+    /// Every sensor present in one cycle.
+    Samples(Vec<Reading>),
     /// Read failure; the worker keeps trying on the next cycle.
     Error {
         collector: String,
@@ -96,6 +116,13 @@ impl WorkerHandle {
     /// so it never waits on a worker that was not signalled.
     pub fn join(mut self) {
         self.shutdown();
+    }
+
+    /// Cancels and lets the thread end by itself, for a `poll` that is stuck
+    /// in the kernel and would hang [`join`](Self::join).
+    pub fn detach(mut self) {
+        self.cancel.cancel();
+        self.thread = None;
     }
 
     /// Cancels and waits (both phases for a single worker).
@@ -163,9 +190,32 @@ fn send_cancellable(
 /// Starts `collector` on a dedicated thread, calling `poll` every `interval`
 /// until cancelled or until the channel receiver is dropped.
 pub fn spawn_collector<C: Collector>(
-    mut collector: C,
+    collector: C,
     interval: Duration,
     tx: Sender<TelemetryEvent>,
+) -> Result<WorkerHandle, TelemetryError> {
+    spawn_with(collector, interval, move |event, cancel| {
+        send_cancellable(&tx, event, cancel)
+    })
+}
+
+/// Like [`spawn_collector`], handing each event to `sink` on the worker thread.
+/// Nothing queues up while the reader is idle.
+pub fn spawn_sink<C: Collector>(
+    collector: C,
+    interval: Duration,
+    mut sink: impl FnMut(TelemetryEvent) + Send + 'static,
+) -> Result<WorkerHandle, TelemetryError> {
+    spawn_with(collector, interval, move |event, _| {
+        sink(event);
+        true
+    })
+}
+
+fn spawn_with<C: Collector>(
+    mut collector: C,
+    interval: Duration,
+    mut deliver: impl FnMut(TelemetryEvent, &CancelToken) -> bool + Send + 'static,
 ) -> Result<WorkerHandle, TelemetryError> {
     let cancel = CancelToken::new();
     let worker_cancel = cancel.clone();
@@ -181,9 +231,7 @@ pub fn spawn_collector<C: Collector>(
                         error,
                     },
                 };
-                if !send_cancellable(&tx, event, &worker_cancel)
-                    || worker_cancel.wait_timeout(interval)
-                {
+                if !deliver(event, &worker_cancel) || worker_cancel.wait_timeout(interval) {
                     break;
                 }
             }
@@ -199,9 +247,9 @@ pub fn spawn_collector<C: Collector>(
 }
 
 #[cfg(test)]
-mod tests {
+mod worker_tests {
     use super::*;
-    use model::{DataSource, MetricId, SensorOrigin, Unit, UnixMillis};
+    use model::{DataSource, MetricId, SensorOrigin};
     use std::time::Instant;
 
     struct Fake {
@@ -213,16 +261,20 @@ mod tests {
             "fake"
         }
 
-        fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError> {
+        fn poll(&mut self) -> Result<Vec<Reading>, TelemetryError> {
             self.n += 1;
             if self.n.is_multiple_of(2) {
                 return Err(TelemetryError::Unavailable("even".into()));
             }
-            Ok(vec![Sample {
-                metric: MetricId::new("fake"),
-                value: f64::from(self.n),
-                unit: Unit::Percent,
-                timestamp: UnixMillis::now(),
+            Ok(vec![Reading {
+                id: MetricId::new("fake"),
+                device: Device {
+                    key: "fake".into(),
+                    title: "Fake".into(),
+                },
+                label: "Fake".into(),
+                kind: Kind::Usage,
+                state: State::Value(f64::from(self.n)),
                 origin: SensorOrigin {
                     source: DataSource::mock(),
                     chip: None,
@@ -291,7 +343,7 @@ mod tests {
             "slow"
         }
 
-        fn poll(&mut self) -> Result<Vec<Sample>, TelemetryError> {
+        fn poll(&mut self) -> Result<Vec<Reading>, TelemetryError> {
             thread::sleep(Duration::from_millis(200));
             Ok(Vec::new())
         }

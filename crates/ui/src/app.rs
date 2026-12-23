@@ -5,10 +5,12 @@ use crate::loader::{CollectorFailed, Loader, Snapshot};
 use crate::mock;
 use crate::nav::{Section, TREE};
 use crate::privileged::{Availability, Request, SampleExecutor, SystemExecutor};
+use crate::sensors::Monitor;
 use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
 use model::privileged::has_restricted;
 use std::sync::Arc;
+use telemetry::{DemoCollector, SysRoot, SystemCollector};
 
 // Button labels use only glyphs of the fonts built into egui.
 const CLOSE: &str = "×";
@@ -35,10 +37,19 @@ pub struct ProbeApp {
     is_mock: bool,
     /// Permission to read what is restricted.
     request: Request,
+    /// Live sensors.
+    sensors: Monitor,
 }
 
 impl ProbeApp {
     pub fn new(ctx: egui::Context, demo: bool) -> Self {
+        let repaint = ctx.clone();
+        let wake = move || repaint.request_repaint();
+        let sensors = if demo {
+            Monitor::start(DemoCollector::default(), wake)
+        } else {
+            Monitor::start(SystemCollector::new(SysRoot::system()), wake)
+        };
         let collect = move || {
             if demo {
                 Snapshot {
@@ -58,6 +69,7 @@ impl ProbeApp {
             entries: Vec::new(),
             problems: Vec::new(),
             is_mock: demo,
+            sensors,
             request: Request::new(if demo {
                 Arc::new(SampleExecutor)
             } else {
@@ -73,10 +85,10 @@ impl ProbeApp {
         match loader.poll() {
             None => {}
             Some(Ok(snapshot)) => {
-                self.entries = sheet::inventory_entries(&snapshot.inventory);
                 self.inventory = snapshot.inventory;
                 self.problems = snapshot.problems;
                 self.state = State::Ready;
+                self.rebuild_entries();
             }
             Some(Err(CollectorFailed)) => self.state = State::Failed,
         }
@@ -86,8 +98,20 @@ impl ProbeApp {
         if let Some(report) = self.request.poll() {
             let applied = report.apply(&mut self.inventory);
             self.request.applied(applied);
-            self.entries = sheet::inventory_entries(&self.inventory);
+            self.rebuild_entries();
         }
+    }
+
+    fn poll_sensors(&mut self) {
+        if self.sensors.refresh() {
+            self.rebuild_entries();
+        }
+    }
+
+    /// Everything the search looks at.
+    fn rebuild_entries(&mut self) {
+        self.entries = sheet::inventory_entries(&self.inventory);
+        self.entries.extend(self.sensors.entries());
     }
 
     fn shows_permission_banner(&self) -> bool {
@@ -247,10 +271,12 @@ impl ProbeApp {
                     ui.spinner();
                     ui.label("Reading hardware information…");
                 });
+                self.sensors.watch(false);
                 return;
             }
             State::Failed => {
                 ui.label("Hardware information could not be collected. Restart the app to retry.");
+                self.sensors.watch(false);
                 return;
             }
             State::Ready => {}
@@ -259,8 +285,10 @@ impl ProbeApp {
         let groups = filter::filter_tree(TREE, &query, &self.entries);
         let Some(shown) = filter::effective_section(&groups, self.selected) else {
             ui.weak("No matches.");
+            self.sensors.watch(false);
             return;
         };
+        self.sensors.watch(shown == Section::Sensors);
         let title = match shown {
             Section::Summary => "Overview",
             section => section.label(),
@@ -268,9 +296,14 @@ impl ProbeApp {
         ui.heading(title);
         ui.separator();
 
-        egui::ScrollArea::vertical().show(ui, |ui| match shown {
+        let scroll = match shown {
+            // Its table can be wider than a small window.
+            Section::Sensors => egui::ScrollArea::both().auto_shrink(false),
+            _ => egui::ScrollArea::vertical(),
+        };
+        scroll.show(ui, |ui| match shown {
             Section::Summary => self.overview(ui),
-            Section::Sensors => planned(ui, "Real-time telemetry", 3),
+            Section::Sensors => self.sensors.show(ui, &query, &self.entries),
             Section::Benchmarks => planned(ui, "Benchmark suite", 4),
             Section::Stress => planned(ui, "Stress tests", 5),
             section => self.sheet(ui, section),
@@ -367,6 +400,10 @@ impl eframe::App for ProbeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_collection();
         self.poll_request();
+        self.poll_sensors();
+        if ui.input(|i| i.viewport().close_requested()) {
+            self.sensors.cancel();
+        }
         egui::Panel::top("alerts").show(ui, |ui| self.alert_bar(ui));
         if self.shows_permission_banner() {
             egui::Panel::top("permission").show(ui, |ui| self.permission_banner(ui));
@@ -387,6 +424,36 @@ impl eframe::App for ProbeApp {
 mod tests {
     use super::*;
     use crate::privileged::tests::{exit, fake, success};
+
+    #[test]
+    fn sensors_only_repaint_the_window_while_they_are_drawn() {
+        let ctx = egui::Context::default();
+        let mut app = ProbeApp::new(ctx.clone(), true);
+        let frame = |app: &mut ProbeApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.poll_collection();
+                app.main_area(ui);
+            });
+            output.textures_delta.clear();
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while matches!(app.state, State::Loading(_)) {
+            assert!(std::time::Instant::now() < deadline);
+            frame(&mut app);
+        }
+        app.selected = Section::Sensors;
+        frame(&mut app);
+        assert!(app.sensors.is_watching());
+        app.search = "no such thing".into();
+        frame(&mut app);
+        assert!(!app.sensors.is_watching());
+        app.search.clear();
+        frame(&mut app);
+        assert!(app.sensors.is_watching());
+        app.state = State::Failed;
+        frame(&mut app);
+        assert!(!app.sensors.is_watching());
+    }
 
     /// Renders frames without a window until the collection is picked up.
     #[test]

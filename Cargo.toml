@@ -13,6 +13,7 @@ repository = "https://github.com/ericksousa32/rust-probe-panel"
 # Internal crates (add the others once they have a consumer)
 core-info = { path = "crates/core-info" }
 model = { path = "crates/model" }
+telemetry = { path = "crates/telemetry" }
 
 # External
 anyhow = "1.0"
@@ -20,6 +21,7 @@ crossbeam-channel = "0.5"
 eframe = "0.38"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+signal-hook = "0.4"
 thiserror = "2.0"
 unicode-normalization = "0.1"
 
