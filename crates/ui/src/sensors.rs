@@ -258,15 +258,24 @@ impl Monitor {
         }
     }
 
-    /// Whether no fan or voltage is reported outside of GPUs.
+    /// Whether the motherboard reports no fan or voltage.
     fn lacks_board_sensors(&self) -> bool {
-        !self.rows.iter().any(|r| {
-            matches!(r.kind, Kind::Fan | Kind::Voltage)
-                && !["|amdgpu", "|nouveau", "|i915", "|xe"]
-                    .iter()
-                    .any(|gpu| r.device.key.ends_with(gpu))
-        })
+        !self
+            .rows
+            .iter()
+            .any(|r| matches!(r.kind, Kind::Fan | Kind::Voltage) && on_board(&r.device))
     }
+}
+
+/// Graphics cards, batteries, chargers and USB devices have fans and voltages
+/// of their own.
+fn on_board(device: &Device) -> bool {
+    !["|amdgpu", "|nouveau", "|i915", "|xe"]
+        .iter()
+        .any(|gpu| device.key.ends_with(gpu))
+        && !["/power_supply/", "/usb"]
+            .iter()
+            .any(|bus| device.key.contains(bus))
 }
 
 impl Drop for Monitor {
@@ -422,6 +431,38 @@ mod tests {
         assert_eq!(monitor.status(), Status::Failed);
         let text = draw(&monitor, "");
         assert!(text.contains("Not updating") && text.contains("Demo board"));
+    }
+
+    #[test]
+    fn only_motherboard_fans_and_voltages_silence_the_notice() {
+        let reading = |key: &str| Reading {
+            id: model::MetricId::new(key),
+            device: Device {
+                key: key.into(),
+                title: key.into(),
+            },
+            label: "in0".into(),
+            kind: Kind::Voltage,
+            state: State::Value(12.0),
+            origin: model::SensorOrigin {
+                source: model::DataSource::mock(),
+                chip: None,
+                label: None,
+            },
+        };
+        let lacks = |key: &str| {
+            let mut monitor = Monitor::start(Fixed(vec![Ok(vec![reading(key)])]), || {});
+            wait(&mut monitor, Status::Live);
+            draw(&monitor, "").contains("no motherboard fan or voltage")
+        };
+        for elsewhere in [
+            "sys/devices/pci/0000:03:00.0|amdgpu",
+            "sys/devices/LNXSYSTM:00/PNP0C0A:00/power_supply/BAT0|BAT0",
+            "sys/devices/pci/0000:00:14.0/usb1/1-2|corsairpsu",
+        ] {
+            assert!(lacks(elsewhere), "{elsewhere}");
+        }
+        assert!(!lacks("sys/devices/platform/nct6775.656|nct6798"));
     }
 
     #[test]
