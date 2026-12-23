@@ -42,22 +42,22 @@ The **Sensors** screen shows live readings. It refreshes every second and never 
 | Sensor | Name of the reading |
 | Current | Latest value |
 | Minimum, Maximum | Lowest and highest value seen in this session (since the app started) |
-| Source | Where the value comes from, for example `hwmon: <path>` |
+| Source | The file path the value was read from |
 
 Readings come from:
 
-- **hwmon** (`/sys/class/hwmon`): temperatures, fan speeds, voltages, currents and power.
+- **hwmon** (`/sys/class/hwmon`): temperatures, fan speeds, voltages, currents, power and frequencies.
 - **`/proc/stat`**: CPU usage, from the change between two samples.
 - **cpufreq** (`/sys/devices/system/cpu/cpu*/cpufreq`): current frequency of each CPU.
 - **`/proc/meminfo`**: RAM and swap in use.
-- **GPU sysfs** (`/sys/class/drm`): AMD (`amdgpu`) and Intel (`i915` and `xe`) drivers.
+- **GPU sysfs** (`/sys/class/drm`): AMD (`amdgpu`) usage and memory values; Intel (`i915` and `xe`) reports only the GPU frequency, and only when hwmon does not already report one.
 - **Thermal zones** (`/sys/class/thermal`): extra temperatures, in addition to hwmon.
 
 A reading shows one of these states instead of a value:
 
 | State | Meaning |
 |-------|---------|
-| Not present | This system has no such sensor |
+| Not present | A sensor seen earlier is no longer reported, so it was removed from the table |
 | Not updating | No new value for more than 3 seconds |
 | Waiting… | Rates and usage need a second sample first |
 | Read failed | The file could not be read, or did not hold a number |
