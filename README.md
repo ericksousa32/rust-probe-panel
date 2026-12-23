@@ -2,7 +2,7 @@
 
 A modular Linux system profiler, real-time sensor monitor, and hardware stress-testing suite, written in Rust. It brings **hardware and software inventory**, **live sensor telemetry**, **reproducible benchmarks** and **stress tests** into one desktop app.
 
-> **Status: Stage 2, static inventory (in progress).** The app shows **real inventory** for CPU, memory, motherboard/BIOS, storage, GPU, network and OS. It reads `/sys`, `/proc` and `/etc/os-release` without root and without running external commands. Root-only fields can be read with an optional, one-click helper (see [Privileged helper](#privileged-helper)). Sensors, benchmarks and stress tests are still placeholders.
+> **Status: Stage 2, static inventory (in progress); Stage 3, live sensors (in progress).** The app shows **real inventory** for CPU, memory, motherboard/BIOS, storage, GPU, network and OS. It reads `/sys`, `/proc` and `/etc/os-release` without root and without running external commands. Root-only fields can be read with an optional, one-click helper (see [Privileged helper](#privileged-helper)). The Sensors screen shows live readings (see [Sensors](#sensors)). Benchmarks and stress tests are still placeholders.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ The project is a Cargo workspace with one crate per responsibility. The UI is ke
 | `model` | Shared `serde` types: inventory, time-series samples, test results, the report format and the helper's report. |
 | `core-info` | Static inventory read from `/sys`, `/proc` and `/etc/os-release`: CPU, memory, board/BIOS, storage, GPU, network and OS. |
 | `helper` | The privileged helper `rust-probe-helper`. Runs once as root through `pkexec`, reads serial numbers and memory modules, prints one JSON report and exits. |
-| `telemetry` | Collection of temperatures, clocks, voltages, fan speeds and usage, with a circular history. Not implemented yet (Stage 3). |
+| `telemetry` | Live sensor readings from `/sys`, `/proc` and `hwmon`, with a 15-minute history sampled every second (Stage 3, in progress). |
 | `stress` | Load orchestrator (CPU, RAM, GPU, storage) with clean cancellation and a watchdog. Not implemented yet (Stage 5). |
 | `bench` | Benchmark suites (memory, CPU, storage) with statistics and environment metadata. Not implemented yet (Stage 4). |
 | `report` | Report export and comparison (JSON now; Markdown and HTML later). |
@@ -24,13 +24,53 @@ The project is a Cargo workspace with one crate per responsibility. The UI is ke
 - **Sidebar tree:** Summary, CPU, Memory, Motherboard/BIOS, Storage, GPU, Network, OS/Kernel, Sensors, Benchmarks and Stress, grouped under Hardware, Software, Monitoring and Tests.
 - **Summary** opens on the "Overview" screen.
 - **Top bar:** shows "No alerts" or "No active tests".
-- **Sensors, Benchmarks and Stress** show an "available from Stage N" note for now.
+- **Sensors** shows live readings (see [Sensors](#sensors)).
+- **Benchmarks and Stress** show an "available from Stage N" note for now.
 - Fields that need root show **"Requires elevated privileges"**. A banner offers the **"Read with administrator rights"** button, which reads them once per click.
 - A field with no value on this system shows **"unavailable"**, for example the base clock when the kernel does not publish it.
 
 ## Demo mode
 
 Run the app with `--demo` to see sample data instead of your machine's data. A "SAMPLE DATA (mock)" banner stays on screen in this mode, and the privileged button is disabled.
+
+## Sensors
+
+The **Sensors** screen shows live readings. It refreshes every second and never asks for a password.
+
+| Column | Meaning |
+|--------|---------|
+| Sensor | Name of the reading |
+| Current | Latest value |
+| Minimum, Maximum | Lowest and highest value seen in this session (since the app started) |
+| Source | Where the value comes from, for example `hwmon: <path>` |
+
+Readings come from:
+
+- **hwmon** (`/sys/class/hwmon`): temperatures, fan speeds, voltages, currents and power.
+- **`/proc/stat`**: CPU usage, from the change between two samples.
+- **cpufreq** (`/sys/devices/system/cpu/cpu*/cpufreq`): current frequency of each CPU.
+- **`/proc/meminfo`**: RAM and swap in use.
+- **GPU sysfs** (`/sys/class/drm`): AMD (`amdgpu`) and Intel (`i915` and `xe`) drivers.
+- **Thermal zones** (`/sys/class/thermal`): extra temperatures, in addition to hwmon.
+
+A reading shows one of these states instead of a value:
+
+| State | Meaning |
+|-------|---------|
+| Not present | This system has no such sensor |
+| Not updating | No new value for more than 3 seconds |
+| Waiting… | Rates and usage need a second sample first |
+| Read failed | The file could not be read, or did not hold a number |
+| Invalid reading | The number is impossible for this kind of sensor |
+| Device asleep | The device is suspended, so it was not woken up to be read |
+| Requires elevated privileges | Reading this value needs root |
+
+Limitations:
+
+- The proprietary NVIDIA driver is not supported yet.
+- Motherboard sensors depend on the kernel driver for your chip. If that driver is not loaded, the sensors are missing. The app does not load kernel modules.
+- Intel GPU support is tested only with fixture files, not on real Intel hardware.
+- Graphs and alerts do not exist yet. The Sensors screen shows values only.
 
 ## Optional dependency
 
@@ -123,7 +163,7 @@ It removes the two files above, and the `/usr/libexec/rust-probe-panel` folder o
 
 1. **Stage 1, workspace foundation and data model** (done): skeleton, types, reports and the UI shell.
 2. **Stage 2, static inventory** (in progress): real CPU, memory, board/BIOS, storage, GPU, network and OS data, plus the one-click privileged helper for root-only fields. Stage 2 is not complete until the helper has been tested on a real desktop.
-3. **Stage 3, real-time telemetry:** reads from `/sys`, `/proc` and `hwmon`, with throttling detection.
+3. **Stage 3, real-time telemetry** (in progress): live readings from `/sys`, `/proc` and `hwmon`. Throttling detection is still planned.
 4. **Stage 4, reproducible benchmarks:** CPU, memory bandwidth and latency, and I/O in explicit test directories.
 5. **Stage 5, stress testing:** CPU, RAM (with integrity checks) and GPU, with temperature limits and automatic stop.
 6. **Stage 6, reports and packaging:** snapshots, comparison between runs, a headless CLI mode and packaging for distributions.
