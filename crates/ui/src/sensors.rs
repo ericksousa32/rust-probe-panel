@@ -2,7 +2,7 @@
 
 use crate::filter::{self, Query};
 use crate::nav::Section;
-use crate::sheet::{Entry, RESTRICTED};
+use crate::sheet::{Entry, RESTRICTED, source_label};
 use eframe::egui::{self, RichText};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -131,7 +131,12 @@ impl Monitor {
                 kind: s.kind,
                 state: s.state,
                 range: s.range,
-                source: s.origin.source.locator.clone().unwrap_or_default(),
+                source: s
+                    .origin
+                    .source
+                    .locator
+                    .clone()
+                    .unwrap_or_else(|| source_label(&s.origin.source)),
             })
             .collect();
         drop(shared);
@@ -376,7 +381,14 @@ mod tests {
         let mut monitor = Monitor::start(DemoCollector::default(), || {});
         wait(&mut monitor, Status::Live);
         let all = draw(&monitor, "");
-        for text in ["Demo CPU", "Demo board", "CPU fan", "Minimum", "RPM"] {
+        for text in [
+            "Demo CPU",
+            "Demo board",
+            "CPU fan",
+            "Minimum",
+            "RPM",
+            "SAMPLE (mock)",
+        ] {
             assert!(all.contains(text), "{text} missing in {all}");
         }
         let fans = draw(&monitor, "fan");

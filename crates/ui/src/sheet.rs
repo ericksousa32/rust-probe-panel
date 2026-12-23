@@ -68,7 +68,7 @@ impl Builder {
     }
 }
 
-fn source_label(source: &DataSource) -> String {
+pub(crate) fn source_label(source: &DataSource) -> String {
     let kind = match source.kind {
         SourceKind::Sysfs => "sysfs",
         SourceKind::Procfs => "procfs",
