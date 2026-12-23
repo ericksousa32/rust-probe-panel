@@ -2,6 +2,8 @@
 
 use crate::reading::Device;
 use crate::root::SysRoot;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Path of the device behind `class_dir`, without the parts the kernel numbers
 /// in probe order (`hwmon3`, `nvme0`, `phy1`), so it survives renumbering.
@@ -46,6 +48,49 @@ pub(crate) fn device(path: &str, chip: &str) -> Device {
         } else {
             format!("{chip} · {name}")
         },
+    }
+}
+
+/// Short digest of what a chip or zone says about itself, part of its identity
+/// whether or not it currently has a twin.
+pub(crate) fn fingerprint(parts: &[String]) -> String {
+    let mut hasher = DefaultHasher::new();
+    parts.hash(&mut hasher);
+    format!("{:08x}", hasher.finish() as u32)
+}
+
+/// Keeps sensors apart that describe themselves identically.
+///
+/// Nothing stable tells such twins apart, so their keys also carry the inode of
+/// their sysfs directory. It lasts as long as the kernel object: renumbering or
+/// replugging starts a new history instead of continuing another sensor's. A
+/// key that has had twins stays that way, so a lone survivor never takes over
+/// the history recorded before its twin appeared.
+#[derive(Debug, Default)]
+pub(crate) struct Twins(HashSet<String>);
+
+impl Twins {
+    /// One key for each `(base key, inode)` found in one collection.
+    pub(crate) fn keys(&mut self, found: &[(String, u64)]) -> Vec<String> {
+        let mut count: HashMap<&str, u32> = HashMap::new();
+        for (base, _) in found {
+            *count.entry(base).or_default() += 1;
+        }
+        for (base, n) in count {
+            if n > 1 {
+                self.0.insert(base.to_owned());
+            }
+        }
+        found
+            .iter()
+            .map(|(base, inode)| {
+                if self.0.contains(base) {
+                    format!("{base}+{inode}")
+                } else {
+                    base.clone()
+                }
+            })
+            .collect()
     }
 }
 

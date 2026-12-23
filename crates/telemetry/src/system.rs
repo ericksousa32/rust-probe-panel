@@ -1,5 +1,6 @@
 //! All real collectors as one.
 
+use crate::device::Twins;
 use crate::reading::Reading;
 use crate::root::SysRoot;
 use crate::{Collector, TelemetryError, cpu, gpu, hwmon, memory, thermal};
@@ -10,6 +11,7 @@ use crate::{Collector, TelemetryError, cpu, gpu, hwmon, memory, thermal};
 pub struct SystemCollector {
     root: SysRoot,
     cpu: cpu::Cpu,
+    twins: Twins,
 }
 
 impl SystemCollector {
@@ -17,6 +19,7 @@ impl SystemCollector {
         Self {
             root,
             cpu: cpu::Cpu::default(),
+            twins: Twins::default(),
         }
     }
 }
@@ -35,10 +38,10 @@ impl Collector for SystemCollector {
         self.cpu.collect(root, &mut out);
         memory::collect(root, &mut out);
         let start = out.len();
-        hwmon::collect(root, &mut out);
+        hwmon::collect(root, &mut self.twins, &mut out);
         let from_hwmon = out[start..].to_vec();
         gpu::collect(root, &mut out);
-        thermal::collect(root, &from_hwmon, &mut out);
+        thermal::collect(root, &from_hwmon, &mut self.twins, &mut out);
         Ok(out)
     }
 }

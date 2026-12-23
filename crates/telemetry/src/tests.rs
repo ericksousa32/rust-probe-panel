@@ -156,6 +156,153 @@ fn identity_survives_renumbering_and_tells_equal_chips_apart() {
     assert_ne!(before[0].0, before[1].0);
 }
 
+type Ranges = Vec<(i64, i64)>;
+
+/// Two twins at once: hwmon chips of one name on one device, or thermal zones
+/// of one type. `mark` is what tells them apart, if anything.
+struct Pair {
+    f: Fixture,
+    collector: SystemCollector,
+    history: History,
+    seconds: u64,
+    class: &'static str,
+}
+
+impl Pair {
+    const HWMON: &'static str = "sys/class/hwmon/hwmon";
+    const THERMAL: &'static str = "sys/class/thermal/thermal_zone";
+
+    fn new(class: &'static str) -> Self {
+        let f = Fixture::new();
+        f.write("sys/x", "");
+        Self {
+            collector: SystemCollector::new(f.root()),
+            f,
+            history: History::default(),
+            seconds: 0,
+            class,
+        }
+    }
+
+    fn add(&self, n: u32, mark: &str, millidegrees: u32) {
+        let dir = format!("{}{n}", self.class);
+        let value = millidegrees.to_string();
+        if self.class == Self::HWMON {
+            let device = "sys/devices/pci/0000:00:01.0";
+            self.f
+                .write(&format!("{dir}/name"), "board")
+                .write(&format!("{dir}/temp1_input"), &value)
+                .write(&format!("{dir}/temp1_label"), mark)
+                .link(&format!("{dir}/device"), device);
+        } else {
+            self.f
+                .write(&format!("{dir}/type"), "pch")
+                .write(&format!("{dir}/temp"), &value)
+                .write(&format!("{dir}/trip_point_0_type"), mark);
+        }
+    }
+
+    /// Moves a sensor, inode and all, to another number or out of sight.
+    fn rename(&self, from: &str, to: &str) {
+        // Ends starting with '-' are parked outside `/sys/class`.
+        let path = |end: &str| match end.strip_prefix('-') {
+            Some(name) => self.f.0.join(name),
+            None => self.f.0.join(format!("{}{end}", self.class)),
+        };
+        fs::rename(path(from), path(to)).unwrap();
+    }
+
+    fn swap(&self) {
+        self.rename("0", "-aside");
+        self.rename("1", "0");
+        self.rename("-aside", "1");
+    }
+
+    fn sample(&mut self) {
+        self.seconds += 1;
+        let readings = self.collector.poll().unwrap();
+        self.history
+            .record(readings, Duration::from_secs(self.seconds));
+    }
+
+    /// Session range of every history that has a value now, and of every one
+    /// that is gone. Values are whole degrees, one decade per sensor.
+    fn ranges(&self) -> (Ranges, Ranges) {
+        let of = |present: bool| {
+            let mut ranges: Vec<_> = self
+                .history
+                .series()
+                .iter()
+                .filter(|s| s.state.is_some() == present)
+                .map(|s| s.range.map(|(l, h)| (l as i64, h as i64)).unwrap())
+                .collect();
+            ranges.sort();
+            ranges
+        };
+        (of(true), of(false))
+    }
+}
+
+#[test]
+fn distinguishable_twins_keep_their_own_history() {
+    for class in [Pair::HWMON, Pair::THERMAL] {
+        let mut pair = Pair::new(class);
+        pair.add(0, "critical", 10_000);
+        pair.add(1, "passive", 20_000);
+        pair.sample();
+        pair.swap();
+        pair.sample();
+        assert_eq!(pair.ranges(), (vec![(10, 10), (20, 20)], vec![]), "{class}");
+        // The first leaves; the second must not take its place.
+        pair.rename("1", "-aside");
+        pair.sample();
+        assert_eq!(pair.ranges(), (vec![(20, 20)], vec![(10, 10)]), "{class}");
+        pair.rename("-aside", "7");
+        pair.sample();
+        assert_eq!(pair.ranges(), (vec![(10, 10), (20, 20)], vec![]), "{class}");
+    }
+}
+
+#[test]
+fn identical_twins_never_inherit_a_history() {
+    for class in [Pair::HWMON, Pair::THERMAL] {
+        let mut pair = Pair::new(class);
+        pair.add(0, "same", 10_000);
+        pair.add(1, "same", 20_000);
+        pair.sample();
+        pair.swap();
+        pair.sample();
+        assert_eq!(pair.ranges(), (vec![(10, 10), (20, 20)], vec![]), "{class}");
+        // Gone, but still allocated, so the newcomer gets another inode.
+        pair.rename("1", "-gone");
+        pair.sample();
+        assert_eq!(pair.ranges(), (vec![(20, 20)], vec![(10, 10)]), "{class}");
+        pair.add(1, "same", 30_000);
+        pair.sample();
+        assert_eq!(
+            pair.ranges(),
+            (vec![(20, 20), (30, 30)], vec![(10, 10)]),
+            "{class}"
+        );
+    }
+}
+
+#[test]
+fn a_survivor_does_not_take_over_what_was_recorded_before_its_twin() {
+    for class in [Pair::HWMON, Pair::THERMAL] {
+        let mut pair = Pair::new(class);
+        pair.add(0, "same", 10_000);
+        pair.sample();
+        pair.add(1, "same", 20_000);
+        pair.sample();
+        pair.rename("0", "-gone");
+        pair.sample();
+        let (present, gone) = pair.ranges();
+        assert_eq!(present, [(20, 20)], "{class}");
+        assert_eq!(gone, [(10, 10), (10, 10)], "{class}");
+    }
+}
+
 #[test]
 fn a_bad_sensor_does_not_affect_the_others() {
     let f = Fixture::new();

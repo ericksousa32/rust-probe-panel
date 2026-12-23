@@ -1,11 +1,11 @@
 //! `/sys/class/hwmon`: temperatures, fans, voltages, currents, power and
 //! frequencies.
 
-use crate::device::{device, is_suspended, stable_path};
+use crate::device::{Twins, device, fingerprint, is_suspended, stable_path};
 use crate::reading::{Kind, Reading, State};
 use crate::root::{SysRoot, number, origin};
 use model::{MetricId, SourceKind};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 const CLASS: &str = "sys/class/hwmon";
 const GPU_DRIVERS: [&str; 4] = ["amdgpu", "i915", "xe", "nouveau"];
@@ -20,23 +20,52 @@ const CHANNELS: [(&str, Kind, f64, &str); 6] = [
     ("freq", Kind::Frequency, 1e6, "Frequency"),
 ];
 
-pub(crate) fn collect(root: &SysRoot, out: &mut Vec<Reading>) {
-    let mut seen: HashMap<String, u32> = HashMap::new();
+pub(crate) fn collect(root: &SysRoot, twins: &mut Twins, out: &mut Vec<Reading>) {
+    let mut chips = Vec::new();
+    let mut found = Vec::new();
     for entry in root.list(CLASS) {
         let dir = format!("{CLASS}/{entry}");
         let chip = root
             .name(&format!("{dir}/name"))
             .unwrap_or_else(|| "unknown".into());
         let path = stable_path(root, &dir);
-        // Two chips on one device with one name: told apart by their order.
-        let mut key = format!("{chip}@{path}");
-        let count = seen.entry(key.clone()).or_default();
-        *count += 1;
-        if *count > 1 {
-            key = format!("{key}#{count}");
-        }
-        chip_readings(root, &dir, &chip, &path, &key, out);
+        let channels = channels(root, &dir);
+        let mark = mark(root, &dir, &channels);
+        found.push((format!("{chip}@{path}~{mark}"), root.inode(&dir)));
+        chips.push((dir, chip, path, channels));
     }
+    for ((dir, chip, path, channels), key) in chips.into_iter().zip(twins.keys(&found)) {
+        chip_readings(root, &dir, &chip, &path, &key, channels, out);
+    }
+}
+
+/// Value files by channel table index and number. Indices may have gaps;
+/// `_input` wins over `_average`.
+type Channels = BTreeMap<(usize, u64), String>;
+
+fn channels(root: &SysRoot, dir: &str) -> Channels {
+    let mut files = Channels::new();
+    for file in root.list(dir) {
+        if let Some((table, index, attribute)) = channel(&file)
+            && (attribute == "input" || !files.contains_key(&(table, index)))
+        {
+            files.insert((table, index), file.clone());
+        }
+    }
+    files
+}
+
+/// Fingerprint of the channels of a chip and their labels.
+fn mark(root: &SysRoot, dir: &str, channels: &Channels) -> String {
+    let parts: Vec<String> = channels
+        .keys()
+        .map(|&(table, index)| {
+            let prefix = CHANNELS[table].0;
+            let label = root.name(&format!("{dir}/{prefix}{index}_label"));
+            format!("{prefix}{index}={}", label.unwrap_or_default())
+        })
+        .collect();
+    fingerprint(&parts)
 }
 
 /// Channel table index and number of `temp2_input`, `power1_average`...
@@ -55,17 +84,9 @@ fn chip_readings(
     chip: &str,
     path: &str,
     key: &str,
+    files: Channels,
     out: &mut Vec<Reading>,
 ) {
-    // Indices may have gaps; `_input` wins over `_average`.
-    let mut files = BTreeMap::new();
-    for file in root.list(dir) {
-        if let Some((table, index, attribute)) = channel(&file)
-            && (attribute == "input" || !files.contains_key(&(table, index)))
-        {
-            files.insert((table, index), file.clone());
-        }
-    }
     let asleep = GPU_DRIVERS.contains(&chip) && is_suspended(root, dir);
     for ((table, index), file) in files {
         let (prefix, kind, scale, fallback) = CHANNELS[table];

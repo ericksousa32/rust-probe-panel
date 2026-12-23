@@ -4,6 +4,7 @@ use crate::reading::{Kind, State};
 use model::{DataSource, SensorOrigin, SourceKind};
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 /// Far above any sensor attribute or `/proc/stat`.
@@ -89,6 +90,11 @@ impl SysRoot {
 
     pub(crate) fn exists(&self, path: &str) -> bool {
         self.root.join(path).exists()
+    }
+
+    /// Inode of `path`, following symlinks; 0 if it just went away.
+    pub(crate) fn inode(&self, path: &str) -> u64 {
+        fs::metadata(self.root.join(path)).map_or(0, |m| m.ino())
     }
 
     /// Follows symlinks and returns the path relative to the root.
