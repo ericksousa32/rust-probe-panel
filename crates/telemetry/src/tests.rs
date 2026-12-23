@@ -2,11 +2,12 @@
 
 use crate::reading::{Kind, Reading, State};
 use crate::root::SysRoot;
-use crate::{Collector, SystemCollector};
+use crate::{Collector, History, SAMPLE_INTERVAL, SystemCollector};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 struct Fixture(PathBuf);
 
@@ -331,4 +332,108 @@ fn an_empty_system_has_no_sensors_and_a_missing_one_is_an_error() {
     assert!(SystemCollector::new(f.root()).poll().is_err());
     f.write("sys/x", "");
     assert!(f.poll().is_empty());
+}
+
+#[test]
+fn a_sensor_that_goes_away_and_returns_keeps_its_history() {
+    let f = Fixture::new();
+    let dir = f.chip(0, "board", "0000:00:01.0");
+    f.write(&format!("{dir}/temp1_input"), "30000");
+    let mut history = History::default();
+    let mut collector = SystemCollector::new(f.root());
+    let mut at = |history: &mut History, s| {
+        history.record(collector.poll().unwrap(), Duration::from_secs(s));
+    };
+    at(&mut history, 0);
+    f.remove("sys/class/hwmon/hwmon0");
+    at(&mut history, 1);
+    assert_eq!(history.series()[0].state, None);
+    // Back under another number, as after a replug.
+    let dir = f.chip(4, "board", "0000:00:01.0");
+    f.write(&format!("{dir}/temp1_input"), "50000");
+    at(&mut history, 2);
+    let [series] = history.series() else {
+        panic!("one series expected");
+    };
+    assert_eq!(series.state, Some(State::Value(50.0)));
+    assert_eq!(series.range, Some((30.0, 50.0)));
+}
+
+#[test]
+fn a_full_history_stays_the_same_size() {
+    let f = Fixture::new();
+    f.write("proc/meminfo", "MemTotal: 2 kB\nMemAvailable: 1 kB\n");
+    let readings = f.poll();
+    let mut history = History::with_limits(5, 4);
+    history.record(readings.clone(), Duration::ZERO);
+    let allocated = history.series()[0].allocated();
+    for s in 1..100 {
+        history.record(readings.clone(), Duration::from_secs(s));
+    }
+    let series = &history.series()[0];
+    assert_eq!(series.allocated(), allocated);
+    let now = Duration::from_secs(99);
+    let count = |span| series.window(now, Duration::from_secs(span)).count();
+    assert_eq!((count(1), count(3), count(900)), (2, 4, 5));
+}
+
+#[test]
+fn the_metric_limit_only_evicts_sensors_that_are_gone() {
+    let f = Fixture::new();
+    f.write("proc/meminfo", "MemTotal: 2 kB\nMemAvailable: 1 kB\n");
+    let one = f.poll().remove(0);
+    let named = |name: &str| {
+        let mut reading = one.clone();
+        reading.id = model::MetricId::new(name);
+        reading
+    };
+    let ids = |h: &History| -> Vec<String> { h.series().iter().map(|s| s.id.0.clone()).collect() };
+    let mut history = History::with_limits(2, 2);
+    history.record(vec![named("a"), named("b"), named("c")], Duration::ZERO);
+    assert_eq!(ids(&history), ["a", "b"]);
+    history.record(vec![named("b"), named("c")], Duration::from_secs(1));
+    assert_eq!(ids(&history), ["b", "c"]);
+}
+
+/// Cost of one cycle on the machine running the tests. Prints counts and times
+/// only, never names or values.
+#[test]
+#[ignore = "measures this machine"]
+fn cost_of_one_cycle() {
+    let mut collector = SystemCollector::new(SysRoot::system());
+    let count = collector.poll().unwrap().len();
+    let mut times: Vec<Duration> = (0..50)
+        .map(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            let start = std::time::Instant::now();
+            let readings = collector.poll().unwrap();
+            let elapsed = start.elapsed();
+            assert!(!readings.is_empty());
+            elapsed
+        })
+        .collect();
+    times.sort();
+    std::thread::sleep(SAMPLE_INTERVAL);
+    let readings = collector.poll().unwrap();
+    for kind in [
+        Kind::Temperature,
+        Kind::Fan,
+        Kind::Voltage,
+        Kind::Current,
+        Kind::Power,
+        Kind::Frequency,
+        Kind::Usage,
+        Kind::Memory,
+    ] {
+        let of_kind: Vec<_> = readings.iter().filter(|r| r.kind == kind).collect();
+        let valued = of_kind
+            .iter()
+            .filter(|r| matches!(r.state, State::Value(_)))
+            .count();
+        println!("{}: {valued}/{}", kind.name(), of_kind.len());
+    }
+    println!(
+        "COST metrics={count} median={:?} p90={:?} max={:?}",
+        times[25], times[45], times[49]
+    );
 }

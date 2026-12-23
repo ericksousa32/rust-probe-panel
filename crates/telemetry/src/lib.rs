@@ -2,11 +2,12 @@
 //!
 //! Collectors read sensors into [`Reading`]s; a worker thread polls them and
 //! hands each result to a channel or a callback, so the UI never blocks on a
-//! sensor read.
+//! sensor read. [`History`] keeps a bounded record of every metric.
 
 mod cpu;
 mod device;
 mod gpu;
+mod history;
 mod hwmon;
 mod memory;
 mod reading;
@@ -16,6 +17,7 @@ mod system;
 mod tests;
 mod thermal;
 
+pub use history::{CAPACITY, HISTORY_SPAN, History, MAX_METRICS, Point, SAMPLE_INTERVAL, Series};
 pub use reading::{Device, Kind, Reading, State};
 pub use root::SysRoot;
 pub use system::SystemCollector;
