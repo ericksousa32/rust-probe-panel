@@ -400,6 +400,22 @@ fn a_twin_that_returns_unreadable_starts_a_new_history() {
 }
 
 #[test]
+fn a_zone_keeps_its_id_when_its_device_is_renumbered() {
+    let id = |nvme: &str| {
+        let f = Fixture::new();
+        let dir = "sys/class/thermal/thermal_zone0";
+        f.write(&format!("{dir}/type"), "drive")
+            .write(&format!("{dir}/temp"), "30000")
+            .link(
+                &format!("{dir}/device"),
+                &format!("sys/devices/pci/0000:01:00.0/nvme/{nvme}"),
+            );
+        ids(&f.poll())
+    };
+    assert_eq!(id("nvme0"), id("nvme1"));
+}
+
+#[test]
 fn repeated_hotplug_does_not_grow_the_identity_cache() {
     for class in [Pair::HWMON, Pair::THERMAL] {
         let mut pair = Pair::new(class);

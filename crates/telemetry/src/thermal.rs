@@ -1,6 +1,6 @@
 //! `/sys/class/thermal` zones that no hwmon chip already covers.
 
-use crate::device::{Identities, Sighting};
+use crate::device::{Identities, Sighting, strip_numbered};
 use crate::reading::{Device, Kind, Reading};
 use crate::root::{SysRoot, origin};
 use model::{MetricId, SourceKind};
@@ -20,7 +20,9 @@ fn normalized(name: &str) -> String {
 /// The device behind a zone, if any, and its kinds of trip points. Trip
 /// temperatures are left out: firmware may change them.
 fn mark(root: &SysRoot, dir: &str) -> Option<String> {
-    let mut mark = root.resolve(&format!("{dir}/device")).unwrap_or_default();
+    // Without the numbers given in probe order, like any device path.
+    let device = root.resolve(&format!("{dir}/device"));
+    let mut mark = device.map_or_else(String::new, |path| strip_numbered(&path));
     for file in root.list(dir) {
         if file.starts_with("trip_point_") && file.ends_with("_type") {
             let trip = root.optional(&format!("{dir}/{file}"))?;
