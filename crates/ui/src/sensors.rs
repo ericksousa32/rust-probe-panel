@@ -16,8 +16,6 @@ use telemetry::{
 
 /// Without a sample for this long, shown values are no longer current.
 const STALE_AFTER: Duration = SAMPLE_INTERVAL.saturating_mul(3);
-/// Narrowest useful column for a sensor's source.
-const SOURCE_WIDTH: f32 = 220.0;
 /// How long closing waits for a read in progress.
 const CLOSE_WAIT: Duration = Duration::from_millis(200);
 
@@ -227,8 +225,6 @@ impl Monitor {
             }
         }
         let column = (ui.available_width() / 6.0).max(80.0);
-        // What the other columns leave; a narrow window scrolls sideways.
-        let source_width = (ui.available_width() - column * 4.6).max(SOURCE_WIDTH);
         for device in devices {
             egui::CollapsingHeader::new(&device.title)
                 .id_salt(&device.key)
@@ -238,12 +234,12 @@ impl Monitor {
                         .num_columns(5)
                         .striped(true)
                         .min_col_width(column)
-                        .max_col_width(source_width.max(column * 1.6))
+                        .max_col_width(column * 1.6)
                         .show(ui, |ui| {
-                            for title in ["Sensor", "Current", "Minimum", "Maximum"] {
-                                ui.label(RichText::new(title).strong());
+                            for title in ["Sensor", "Current", "Minimum", "Maximum", "Source"] {
+                                let title = RichText::new(title).strong();
+                                ui.add(egui::Label::new(title).extend());
                             }
-                            source_cell(ui, source_width, RichText::new("Source").strong());
                             ui.end_row();
                             for row in shown.iter().filter(|r| r.device.key == device.key) {
                                 let current = matches!(status, Status::Live);
@@ -256,7 +252,9 @@ impl Monitor {
                                 ui.label(low);
                                 ui.label(high);
                                 let source = RichText::new(&row.source).weak();
-                                source_cell(ui, source_width, source);
+                                // Whole and on one line: the end of a path tells
+                                // the rows apart. The screen scrolls sideways.
+                                ui.add(egui::Label::new(source).extend());
                                 ui.end_row();
                             }
                         });
@@ -301,15 +299,6 @@ impl Drop for Monitor {
             handle.detach();
         }
     }
-}
-
-/// A cell of exactly `width`: text that does not fit is cut with "…", and
-/// hovering shows all of it.
-fn source_cell(ui: &mut egui::Ui, width: f32, text: RichText) {
-    ui.scope(|ui| {
-        ui.set_width(width);
-        ui.add(egui::Label::new(text).truncate());
-    });
 }
 
 fn current_text(row: &Row, live: bool) -> String {
@@ -358,15 +347,16 @@ mod tests {
     /// All the text drawn by the screen for `search`.
     fn draw(monitor: &Monitor, search: &str) -> String {
         let texts = draw_at(monitor, search, 1200.0);
-        texts.into_iter().map(|(text, _)| text + "\n").collect()
+        texts.into_iter().map(|(text, ..)| text + "\n").collect()
     }
 
     /// Each text with the number of lines it takes in a window `width` wide.
-    fn draw_at(monitor: &Monitor, search: &str, width: f32) -> Vec<(String, usize)> {
-        fn collect(shape: &egui::Shape, out: &mut Vec<(String, usize)>) {
+    fn draw_at(monitor: &Monitor, search: &str, width: f32) -> Vec<(String, usize, bool)> {
+        fn collect(shape: &egui::Shape, out: &mut Vec<(String, usize, bool)>) {
             match shape {
                 egui::Shape::Text(t) => {
-                    out.push((t.galley.text().to_owned(), t.galley.rows.len()));
+                    let galley = &t.galley;
+                    out.push((galley.text().to_owned(), galley.rows.len(), galley.elided));
                 }
                 egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, out)),
                 _ => {}
@@ -454,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_window_keeps_headers_and_sources_on_one_line() {
+    fn headers_and_sources_stay_whole_at_any_width() {
         let path = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq";
         let reading = Reading {
             id: model::MetricId::new("a"),
@@ -473,11 +463,14 @@ mod tests {
         };
         let mut monitor = Monitor::start(Fixed(vec![Ok(vec![reading])]), || {});
         wait(&mut monitor, Status::Live);
-        // The main area of a 640 px window.
-        let texts = draw_at(&monitor, "", 400.0);
-        for wanted in ["Source", path] {
-            let found = texts.iter().find(|(text, _)| text == wanted);
-            assert_eq!(found.map(|f| f.1), Some(1), "{wanted} in {texts:?}");
+        // The main areas of 640, 1100 and 1600 px windows.
+        for width in [400.0, 860.0, 1360.0] {
+            let texts = draw_at(&monitor, "", width);
+            for wanted in ["Source", path] {
+                let found = texts.iter().find(|(text, ..)| text == wanted);
+                let shape = found.map(|f| (f.1, f.2));
+                assert_eq!(shape, Some((1, false)), "{wanted} at {width}: {texts:?}");
+            }
         }
     }
 
