@@ -13,6 +13,7 @@ repository = "https://github.com/ericksousa32/rust-probe-panel"
 # Internal crates (add the others once they have a consumer)
 core-info = { path = "crates/core-info" }
 model = { path = "crates/model" }
+telemetry = { path = "crates/telemetry" }
 
 # External
 anyhow = "1.0"

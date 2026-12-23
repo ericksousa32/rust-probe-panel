@@ -8,6 +8,7 @@ mod loader;
 mod mock;
 mod nav;
 mod privileged;
+mod sensors;
 mod sheet;
 
 fn main() -> anyhow::Result<()> {

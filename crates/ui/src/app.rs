@@ -5,10 +5,12 @@ use crate::loader::{CollectorFailed, Loader, Snapshot};
 use crate::mock;
 use crate::nav::{Section, TREE};
 use crate::privileged::{Availability, Request, SampleExecutor, SystemExecutor};
+use crate::sensors::Monitor;
 use crate::sheet::{self, Entry, Key};
 use eframe::egui::{self, Color32, RichText};
 use model::privileged::has_restricted;
 use std::sync::Arc;
+use telemetry::{DemoCollector, SysRoot, SystemCollector};
 
 // Button labels use only glyphs of the fonts built into egui.
 const CLOSE: &str = "×";
@@ -35,10 +37,19 @@ pub struct ProbeApp {
     is_mock: bool,
     /// Permission to read what is restricted.
     request: Request,
+    /// Live sensors.
+    sensors: Monitor,
 }
 
 impl ProbeApp {
     pub fn new(ctx: egui::Context, demo: bool) -> Self {
+        let repaint = ctx.clone();
+        let wake = move || repaint.request_repaint();
+        let sensors = if demo {
+            Monitor::start(DemoCollector::default(), wake)
+        } else {
+            Monitor::start(SystemCollector::new(SysRoot::system()), wake)
+        };
         let collect = move || {
             if demo {
                 Snapshot {
@@ -58,6 +69,7 @@ impl ProbeApp {
             entries: Vec::new(),
             problems: Vec::new(),
             is_mock: demo,
+            sensors,
             request: Request::new(if demo {
                 Arc::new(SampleExecutor)
             } else {
@@ -73,10 +85,10 @@ impl ProbeApp {
         match loader.poll() {
             None => {}
             Some(Ok(snapshot)) => {
-                self.entries = sheet::inventory_entries(&snapshot.inventory);
                 self.inventory = snapshot.inventory;
                 self.problems = snapshot.problems;
                 self.state = State::Ready;
+                self.rebuild_entries();
             }
             Some(Err(CollectorFailed)) => self.state = State::Failed,
         }
@@ -86,8 +98,20 @@ impl ProbeApp {
         if let Some(report) = self.request.poll() {
             let applied = report.apply(&mut self.inventory);
             self.request.applied(applied);
-            self.entries = sheet::inventory_entries(&self.inventory);
+            self.rebuild_entries();
         }
+    }
+
+    fn poll_sensors(&mut self) {
+        if self.sensors.refresh() {
+            self.rebuild_entries();
+        }
+    }
+
+    /// Everything the search looks at.
+    fn rebuild_entries(&mut self) {
+        self.entries = sheet::inventory_entries(&self.inventory);
+        self.entries.extend(self.sensors.entries());
     }
 
     fn shows_permission_banner(&self) -> bool {
@@ -261,6 +285,7 @@ impl ProbeApp {
             ui.weak("No matches.");
             return;
         };
+        self.sensors.watch(shown == Section::Sensors);
         let title = match shown {
             Section::Summary => "Overview",
             section => section.label(),
@@ -270,7 +295,7 @@ impl ProbeApp {
 
         egui::ScrollArea::vertical().show(ui, |ui| match shown {
             Section::Summary => self.overview(ui),
-            Section::Sensors => planned(ui, "Real-time telemetry", 3),
+            Section::Sensors => self.sensors.show(ui, &query, &self.entries),
             Section::Benchmarks => planned(ui, "Benchmark suite", 4),
             Section::Stress => planned(ui, "Stress tests", 5),
             section => self.sheet(ui, section),
@@ -367,6 +392,10 @@ impl eframe::App for ProbeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_collection();
         self.poll_request();
+        self.poll_sensors();
+        if ui.input(|i| i.viewport().close_requested()) {
+            self.sensors.cancel();
+        }
         egui::Panel::top("alerts").show(ui, |ui| self.alert_bar(ui));
         if self.shows_permission_banner() {
             egui::Panel::top("permission").show(ui, |ui| self.permission_banner(ui));
