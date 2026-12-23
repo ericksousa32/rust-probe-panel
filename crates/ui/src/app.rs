@@ -296,7 +296,12 @@ impl ProbeApp {
         ui.heading(title);
         ui.separator();
 
-        egui::ScrollArea::vertical().show(ui, |ui| match shown {
+        let scroll = match shown {
+            // Its table can be wider than a small window.
+            Section::Sensors => egui::ScrollArea::both(),
+            _ => egui::ScrollArea::vertical(),
+        };
+        scroll.show(ui, |ui| match shown {
             Section::Summary => self.overview(ui),
             Section::Sensors => self.sensors.show(ui, &query, &self.entries),
             Section::Benchmarks => planned(ui, "Benchmark suite", 4),
