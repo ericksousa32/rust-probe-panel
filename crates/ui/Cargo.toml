@@ -19,6 +19,7 @@ eframe.workspace = true
 model.workspace = true
 telemetry.workspace = true
 serde_json.workspace = true
+signal-hook.workspace = true
 unicode-normalization.workspace = true
 
 [lints]
