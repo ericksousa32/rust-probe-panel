@@ -184,6 +184,64 @@ fn a_bad_sensor_does_not_affect_the_others() {
 }
 
 #[test]
+fn cpu_usage_needs_two_samples() {
+    let f = Fixture::new();
+    f.write(
+        "proc/stat",
+        "cpu  100 0 100 800 0 0 0 0 50 0\ncpu0 100 0 100 800 0 0 0 0\nintr 5\n",
+    )
+    .write(
+        "sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+        "3200000",
+    );
+    let mut collector = SystemCollector::new(f.root());
+    let first = collector.poll().unwrap();
+    assert_eq!(find(&first, "cpu/total/usage").state, State::Pending);
+    assert_eq!(find(&first, "cpu/0/usage").state, State::Pending);
+    assert_eq!(find(&first, "cpu/0/frequency").state, State::Value(3200.0));
+    f.write(
+        "proc/stat",
+        "cpu  160 0 140 850 50 0 0 0\ncpu0 100 0 100 900 0 0 0 0\n",
+    );
+    let second = collector.poll().unwrap();
+    assert_eq!(find(&second, "cpu/total/usage").state, State::Value(50.0));
+    assert_eq!(find(&second, "cpu/0/usage").state, State::Value(0.0));
+    // After a failed read there is no usage averaged across the gap.
+    f.remove("proc/stat");
+    assert!(
+        collector
+            .poll()
+            .unwrap()
+            .iter()
+            .all(|r| r.kind != Kind::Usage)
+    );
+    f.write("proc/stat", "cpu  200 0 200 900 50 0 0 0\n");
+    let after = collector.poll().unwrap();
+    assert_eq!(find(&after, "cpu/total/usage").state, State::Pending);
+}
+
+#[test]
+fn memory_and_swap_in_use() {
+    let f = Fixture::new();
+    f.write(
+        "proc/meminfo",
+        "MemTotal: 4194304 kB\nMemFree: 1 kB\nMemAvailable: 3145728 kB\nSwapTotal: 1048576 kB\nSwapFree: 524288 kB\n",
+    );
+    let readings = f.poll();
+    let used = find(&readings, "memory/used");
+    assert_eq!(used.state, State::Value(f64::from(1 << 30)));
+    assert_eq!(used.label, "RAM used (of 4.0 GiB)");
+    assert_eq!(
+        find(&readings, "swap_used").state,
+        State::Value(f64::from(1 << 29))
+    );
+    f.write("proc/meminfo", "MemTotal: 4194304 kB\nSwapTotal: 0 kB\n");
+    let readings = f.poll();
+    assert_eq!(readings.len(), 1);
+    assert_eq!(readings[0].state, State::Invalid);
+}
+
+#[test]
 fn an_empty_system_has_no_sensors_and_a_missing_one_is_an_error() {
     let f = Fixture::new();
     assert!(SystemCollector::new(f.root()).poll().is_err());

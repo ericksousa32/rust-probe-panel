@@ -4,8 +4,10 @@
 //! hands each result to a channel or a callback, so the UI never blocks on a
 //! sensor read.
 
+mod cpu;
 mod device;
 mod hwmon;
+mod memory;
 mod reading;
 mod root;
 mod system;

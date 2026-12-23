@@ -2,18 +2,22 @@
 
 use crate::reading::Reading;
 use crate::root::SysRoot;
-use crate::{Collector, TelemetryError, hwmon};
+use crate::{Collector, TelemetryError, cpu, hwmon, memory};
 
 /// Reads every sensor available without privileges. A source that fails only
 /// loses its own readings.
 #[derive(Debug)]
 pub struct SystemCollector {
     root: SysRoot,
+    cpu: cpu::Cpu,
 }
 
 impl SystemCollector {
     pub fn new(root: SysRoot) -> Self {
-        Self { root }
+        Self {
+            root,
+            cpu: cpu::Cpu::default(),
+        }
     }
 }
 
@@ -28,6 +32,8 @@ impl Collector for SystemCollector {
             return Err(TelemetryError::Unavailable("no /sys or /proc".into()));
         }
         let mut out = Vec::new();
+        self.cpu.collect(root, &mut out);
+        memory::collect(root, &mut out);
         hwmon::collect(root, &mut out);
         Ok(out)
     }
