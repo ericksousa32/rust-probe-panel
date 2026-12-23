@@ -271,10 +271,12 @@ impl ProbeApp {
                     ui.spinner();
                     ui.label("Reading hardware information…");
                 });
+                self.sensors.watch(false);
                 return;
             }
             State::Failed => {
                 ui.label("Hardware information could not be collected. Restart the app to retry.");
+                self.sensors.watch(false);
                 return;
             }
             State::Ready => {}
@@ -283,6 +285,7 @@ impl ProbeApp {
         let groups = filter::filter_tree(TREE, &query, &self.entries);
         let Some(shown) = filter::effective_section(&groups, self.selected) else {
             ui.weak("No matches.");
+            self.sensors.watch(false);
             return;
         };
         self.sensors.watch(shown == Section::Sensors);
@@ -416,6 +419,36 @@ impl eframe::App for ProbeApp {
 mod tests {
     use super::*;
     use crate::privileged::tests::{exit, fake, success};
+
+    #[test]
+    fn sensors_only_repaint_the_window_while_they_are_drawn() {
+        let ctx = egui::Context::default();
+        let mut app = ProbeApp::new(ctx.clone(), true);
+        let frame = |app: &mut ProbeApp| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.poll_collection();
+                app.main_area(ui);
+            });
+            output.textures_delta.clear();
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while matches!(app.state, State::Loading(_)) {
+            assert!(std::time::Instant::now() < deadline);
+            frame(&mut app);
+        }
+        app.selected = Section::Sensors;
+        frame(&mut app);
+        assert!(app.sensors.is_watching());
+        app.search = "no such thing".into();
+        frame(&mut app);
+        assert!(!app.sensors.is_watching());
+        app.search.clear();
+        frame(&mut app);
+        assert!(app.sensors.is_watching());
+        app.state = State::Failed;
+        frame(&mut app);
+        assert!(!app.sensors.is_watching());
+    }
 
     /// Renders frames without a window until the collection is picked up.
     #[test]

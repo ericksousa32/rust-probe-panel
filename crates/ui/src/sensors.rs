@@ -114,6 +114,11 @@ impl Monitor {
         self.watching.store(watching, Ordering::Relaxed);
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_watching(&self) -> bool {
+        self.watching.load(Ordering::Relaxed)
+    }
+
     /// Copies new samples. `true` when the list of sensors changed.
     pub fn refresh(&mut self) -> bool {
         let shared = lock(&self.shared);
