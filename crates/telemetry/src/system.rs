@@ -1,0 +1,34 @@
+//! All real collectors as one.
+
+use crate::reading::Reading;
+use crate::root::SysRoot;
+use crate::{Collector, TelemetryError, hwmon};
+
+/// Reads every sensor available without privileges. A source that fails only
+/// loses its own readings.
+#[derive(Debug)]
+pub struct SystemCollector {
+    root: SysRoot,
+}
+
+impl SystemCollector {
+    pub fn new(root: SysRoot) -> Self {
+        Self { root }
+    }
+}
+
+impl Collector for SystemCollector {
+    fn name(&self) -> &str {
+        "system"
+    }
+
+    fn poll(&mut self) -> Result<Vec<Reading>, TelemetryError> {
+        let root = &self.root;
+        if !root.exists("sys") && !root.exists("proc") {
+            return Err(TelemetryError::Unavailable("no /sys or /proc".into()));
+        }
+        let mut out = Vec::new();
+        hwmon::collect(root, &mut out);
+        Ok(out)
+    }
+}

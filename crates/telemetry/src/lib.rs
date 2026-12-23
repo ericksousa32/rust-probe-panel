@@ -4,9 +4,17 @@
 //! hands each result to a channel or a callback, so the UI never blocks on a
 //! sensor read.
 
+mod device;
+mod hwmon;
 mod reading;
+mod root;
+mod system;
+#[cfg(test)]
+mod tests;
 
 pub use reading::{Device, Kind, Reading, State};
+pub use root::SysRoot;
+pub use system::SystemCollector;
 
 use crossbeam_channel::{SendTimeoutError, Sender};
 use model::CancelToken;
