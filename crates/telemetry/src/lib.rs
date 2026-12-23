@@ -5,6 +5,7 @@
 //! sensor read. [`History`] keeps a bounded record of every metric.
 
 mod cpu;
+mod demo;
 mod device;
 mod gpu;
 mod history;
@@ -17,6 +18,7 @@ mod system;
 mod tests;
 mod thermal;
 
+pub use demo::DemoCollector;
 pub use history::{CAPACITY, HISTORY_SPAN, History, MAX_METRICS, Point, SAMPLE_INTERVAL, Series};
 pub use reading::{Device, Kind, Reading, State};
 pub use root::SysRoot;
