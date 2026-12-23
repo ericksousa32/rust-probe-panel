@@ -57,7 +57,7 @@ A reading shows one of these states instead of a value:
 
 | State | Meaning |
 |-------|---------|
-| Not present | A sensor seen earlier is no longer reported, so it was removed from the table |
+| Not present | A sensor seen earlier in this session is no longer reported. Its row stays, with the minimum and maximum seen so far |
 | Not updating | No new value for more than 3 seconds |
 | Waiting… | Rates and usage need a second sample first |
 | Read failed | The file could not be read, or did not hold a number |
