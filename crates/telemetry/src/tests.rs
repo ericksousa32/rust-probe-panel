@@ -416,6 +416,18 @@ fn a_zone_keeps_its_id_when_its_device_is_renumbered() {
 }
 
 #[test]
+fn rows_of_zones_of_one_type_never_share_a_name() {
+    let mut pair = Pair::new(Pair::THERMAL);
+    pair.add(0, "critical", 10_000);
+    pair.add(1, "passive", 20_000);
+    pair.sample();
+    pair.rename("1", "-gone");
+    pair.sample();
+    let labels: Vec<_> = pair.history.series().iter().map(|s| &s.label).collect();
+    assert_eq!(labels, ["pch (thermal_zone0)", "pch (thermal_zone1)"]);
+}
+
+#[test]
 fn repeated_hotplug_does_not_grow_the_identity_cache() {
     for class in [Pair::HWMON, Pair::THERMAL] {
         let mut pair = Pair::new(class);

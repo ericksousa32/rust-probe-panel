@@ -4,7 +4,7 @@ use crate::device::{Identities, Sighting, strip_numbered};
 use crate::reading::{Device, Kind, Reading};
 use crate::root::{SysRoot, origin};
 use model::{MetricId, SourceKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const CLASS: &str = "sys/class/thermal";
 
@@ -37,6 +37,7 @@ pub(crate) fn collect(
     root: &SysRoot,
     hwmon: &[Reading],
     ids: &mut Identities,
+    repeated: &mut HashSet<String>,
     out: &mut Vec<Reading>,
 ) {
     let chips: Vec<String> = hwmon
@@ -65,7 +66,7 @@ pub(crate) fn collect(
         });
         dirs.push(dir);
     }
-    let mut seen: HashMap<String, u32> = HashMap::new();
+    let mut zones = Vec::new();
     for (dir, id) in dirs.into_iter().zip(ids.update(found)) {
         // A zone whose type was never readable has nothing to be shown as.
         let Some(kind) = id.name else {
@@ -79,19 +80,32 @@ pub(crate) fn collect(
         if covered {
             continue;
         }
-        let count = seen.entry(kind.clone()).or_default();
-        *count += 1;
+        zones.push((dir, kind, id.key));
+    }
+    // A type that was ever shared names its zone, so that the rows of two
+    // histories never look the same.
+    let mut count: HashMap<&str, u32> = HashMap::new();
+    for (_, kind, _) in &zones {
+        *count.entry(kind).or_default() += 1;
+    }
+    for (kind, n) in count {
+        if n > 1 {
+            repeated.insert(kind.to_owned());
+        }
+    }
+    for (dir, kind, key) in zones {
         let path = format!("{dir}/temp");
         let Some(state) = root.measure(&path, Kind::Temperature, 1e3) else {
             continue;
         };
-        let label = if *count > 1 {
-            format!("{kind} #{count}")
+        let label = if repeated.contains(&kind) {
+            let zone = dir.rsplit('/').next().unwrap_or_default();
+            format!("{kind} ({zone})")
         } else {
             kind.clone()
         };
         out.push(Reading {
-            id: MetricId::new(format!("thermal/{}", id.key)),
+            id: MetricId::new(format!("thermal/{key}")),
             device: Device {
                 key: "thermal".into(),
                 title: "Thermal zones".into(),

@@ -4,6 +4,7 @@ use crate::device::Identities;
 use crate::reading::Reading;
 use crate::root::SysRoot;
 use crate::{Collector, TelemetryError, cpu, gpu, hwmon, memory, thermal};
+use std::collections::HashSet;
 
 /// Reads every sensor available without privileges. A source that fails only
 /// loses its own readings.
@@ -13,6 +14,8 @@ pub struct SystemCollector {
     cpu: cpu::Cpu,
     chips: Identities,
     zones: Identities,
+    /// Zone types that more than one zone has had.
+    repeated_zones: HashSet<String>,
 }
 
 impl SystemCollector {
@@ -22,6 +25,7 @@ impl SystemCollector {
             cpu: cpu::Cpu::default(),
             chips: Identities::default(),
             zones: Identities::default(),
+            repeated_zones: HashSet::new(),
         }
     }
 }
@@ -51,7 +55,13 @@ impl Collector for SystemCollector {
         hwmon::collect(root, &mut self.chips, &mut out);
         let from_hwmon = out[start..].to_vec();
         gpu::collect(root, &mut out);
-        thermal::collect(root, &from_hwmon, &mut self.zones, &mut out);
+        thermal::collect(
+            root,
+            &from_hwmon,
+            &mut self.zones,
+            &mut self.repeated_zones,
+            &mut out,
+        );
         Ok(out)
     }
 }
