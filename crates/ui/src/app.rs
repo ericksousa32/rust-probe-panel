@@ -298,7 +298,7 @@ impl ProbeApp {
 
         let scroll = match shown {
             // Its table can be wider than a small window.
-            Section::Sensors => egui::ScrollArea::both(),
+            Section::Sensors => egui::ScrollArea::both().auto_shrink(false),
             _ => egui::ScrollArea::vertical(),
         };
         scroll.show(ui, |ui| match shown {
