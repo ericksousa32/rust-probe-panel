@@ -17,7 +17,7 @@ pub const HISTORY_SPAN: Duration = Duration::from_secs(15 * 60);
 /// Both ends of [`HISTORY_SPAN`] at [`SAMPLE_INTERVAL`].
 pub const CAPACITY: usize = 901;
 /// Far above real machines (two per CPU plus a few dozen sensors); bounds the
-/// history to about 7 MiB.
+/// history to about 10.6 MiB (24-byte points).
 pub const MAX_METRICS: usize = 512;
 
 /// One measured value. Gaps in time mean the sensor gave none.
